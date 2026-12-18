@@ -12,7 +12,7 @@
   const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
   const ORIG_PROJECTS = JSON.parse(JSON.stringify(SEED.projects));
-  const KEY = 'reimburse-demo-v4';
+  const KEY = 'reimburse-demo-v5';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const nt = R.nt, md = R.md;
@@ -53,7 +53,7 @@
   // ---------- 狀態 ----------
   const clone = o => JSON.parse(JSON.stringify(o));
   function seed() {
-    const s = { role: 'emp', finTab: 'review', claims: clone(SEED.claims), batches: clone(SEED.batches), projects: clone(ORIG_PROJECTS), log: [], seq: 100, pseq: 10, drill: null };
+    const s = { role: 'emp', finTab: 'review', claims: clone(SEED.claims), batches: clone(SEED.batches), projects: clone(ORIG_PROJECTS), log: [], seq: 100, pseq: 14, drill: null };
     s.claims.filter(c => c.step < 4 && !c.back).sort((a, b) => wait(b) - wait(a)).forEach(c => {
       const w = wait(c), ap = approver(c);
       if (w >= RU.remindDays[2]) s.log.push(`系統提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 已等待 ${w} 個工作天，已副知 ${ap.boss}，代理人 ${ap.proxy} 現在也可以簽`);
@@ -439,27 +439,49 @@
   }
 
   // ---------- 核銷專案：部門主管提出 → 財務審核 → 員工才能選 ----------
-  const PST = { approved: ['進行中', 'ok'], pending: ['待財務審核', 'warn'], back: ['已退回', 'bad'], closed: ['已結案', 'done'] };
+  const PST = { approved: ['進行中', 'ok'], pending: ['待財務審核', 'warn'], back: ['已退回', 'bad'], closing: ['待財務結案', 'warn'], closed: ['已結案', 'done'] };
   const projWait = p => R.bizDays(p.h[p.h.length - 1][0], T, H);
-  const projUsed = p => p.status === 'closed' ? p.spent : p.status === 'approved' ? R.projectSpend({ SEED, claims: S.claims }, p.id).total : 0;
+  // 專案已用金額：結案前 = 期初已入帳 + 歸屬到專案的報銷單（不含退件）；結案後固定為結案時的金額
+  const projUsed = p => p.status === 'closed' ? p.spent : p.status === 'approved' || p.status === 'closing' ? p.booked + S.claims.filter(c => c.project === p.id && !c.back).reduce((a, c) => a + c.amt, 0) : 0;
+  const projOpen = p => S.claims.filter(c => c.project === p.id && !c.paid && c.step < 4);  // 還在簽核中或待補件的報銷單
+  const overText = (used, p) => used <= p.budget ? `結餘 ${nt(p.budget - used)}` : `超支 ${nt(used - p.budget)}`;
   // 專案卡片：左邊是名稱、期間、用途與需要注意的事；右邊固定一欄放預算使用，視線只要看兩個地方
   function projCard(p, acts) {
     const [st, k] = PST[p.status], used = projUsed(p), pct = p.budget ? Math.round(used / p.budget * 100) : 0;
-    const live = p.status === 'approved' || p.status === 'closed';
+    const live = p.status === 'approved' || p.status === 'closing' || p.status === 'closed';
     const fig = live
       ? `<div class="pfig"><p class="pbig">${pct}<small>%</small></p><div class="pbar ${p.status === 'closed' ? 'done' : pct > 100 ? 'over' : pct >= 80 ? 'hi' : ''}"><i style="width:${Math.min(pct, 100)}%"></i></div><p class="small">已用 ${nt(used)}</p><p class="meta small">預算 ${nt(p.budget)}</p></div>`
       : `<div class="pfig"><p class="meta small">申請預算</p><p class="pbig">${nt(p.budget)}</p></div>`;
     let note = '';
     if (p.status === 'pending') note = `<p class="pnote warn">已等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p>`;
     if (p.status === 'back') note = `<p class="pnote bad">退回原因：${esc(p.back)}</p>`;
-    if (p.status === 'closed') note = `<p class="pnote">${md(p.closed)} 結案・${used <= p.budget ? `結餘 ${nt(p.budget - used)} 歸回部門預算` : `<em>超支 ${nt(used - p.budget)}</em>${p.over ? `：${esc(p.over)}` : ''}`}</p>`;
+    if (p.status === 'approved' && p.closeBack) note = `<p class="pnote bad">結案申請被退回：${esc(p.closeBack)}</p>`;
+    if (p.status === 'closing') note = `<p class="pnote warn">已申請結案（${overText(used, p)}），等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p><p class="pnote">結案說明：${esc(p.summary || '')}${p.over ? `<br>超支原因：${esc(p.over)}` : ''}</p>`;
+    if (S.pclose === p.id) note += closeForm(p, used);
+    if (p.status === 'closed') note = (p.summary ? `<p class="pnote">成果：${esc(p.summary)}</p>` : '') + `<p class="pnote">${md(p.closed)} 結案・${used <= p.budget ? `結餘 ${nt(p.budget - used)} 歸回部門預算` : `<em>超支 ${nt(used - p.budget)}</em>${p.over ? `：${esc(p.over)}` : ''}`}</p>`;
     return `<div class="proj" id="proj-${p.id}"><div class="pmain">
       <p class="ptitle"><span class="pchip ${k}">${st}</span><b>${esc(p.name)}</b></p>
       <p class="meta small">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</p>
       <p class="small ppurpose">${esc(p.purpose || '')}</p>${note}${acts || ''}
       <details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>${fig}</div>`;
   }
-  const PGROUPS = [['back', '需要修改'], ['pending', '等待財務審核'], ['approved', '進行中'], ['closed', '已結案']];
+  const PGROUPS = [['back', '需要修改'], ['pending', '等待財務審核'], ['approved', '進行中'], ['closing', '等待財務結案'], ['closed', '已結案']];
+  // 申請結案的表單：結案說明必填；超支時另外要填超支原因
+  function closeForm(p, used) {
+    const over = used > p.budget;
+    return `<form class="pclose" data-pcf="${p.id}" novalidate><p class="small"><b>申請結案</b>・目前已用 ${nt(used)}，${overText(used, p)}。結案後員工不能再把費用歸屬到這個專案。</p>
+      <label class="small">結案說明：專案成果（必填）<textarea id="psum" rows="2" placeholder="例如：客戶已完成導入並下量產訂單"></textarea></label>
+      ${over ? '<label class="small">超支原因（必填）<textarea id="pover" rows="2" placeholder="例如：展品遇颱風改空運，運費增加"></textarea></label>' : ''}
+      <div class="acts"><button class="sm yes" type="submit">送財務結案</button><button class="sm" type="button" data-pcx="1">取消</button></div></form>`;
+  }
+  function submitClose(p) {
+    const used = projUsed(p), sum = $('psum').value.trim(), over = $('pover') ? $('pover').value.trim() : '';
+    if (!sum) { toast('請填寫結案說明'); $('psum').focus(); return; }
+    if (used > p.budget && !over) { toast('超支時請填寫超支原因'); $('pover').focus(); return; }
+    Object.assign(p, { status: 'closing', summary: sum, over: over || undefined }); delete p.closeBack; S.pclose = null;
+    p.h.push([T, ME.store, `申請結案：${sum}${over ? `（${overText(used, p)}：${over}）` : ''}`]);
+    say(`${ME.store} 申請專案「${p.name}」結案（${overText(used, p)}），已通知財務 ${SEED.approvers.finance.name}`); render();
+  }
   function projMgr() {
     const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
     const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: '' };
@@ -476,13 +498,16 @@
       <div class="acts" style="margin-top:12px"><button class="go" type="submit">送財務審核</button>${P.id ? '<button class="sm" type="button" id="pcancel">取消修改</button>' : ''}</div></form></section>
       <section class="card"><h2>本部門的專案（${mine.length}）</h2>
       <p class="pcount">${PGROUPS.map(([s, l]) => `<span class="pchip ${PST[s][1]}">${l} ${mine.filter(p => p.status === s).length}</span>`).join('')}</p>
-      ${PGROUPS.map(([s, l]) => { const g = mine.filter(p => p.status === s); return g.length ? `<h3 class="pgh">${l}（${g.length}）</h3><div class="plist">${g.map(p => projCard(p, s === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : '')).join('')}</div>` : ''; }).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
+      ${PGROUPS.map(([s, l]) => { const g = mine.filter(p => p.status === s); return g.length ? `<h3 class="pgh">${l}（${g.length}）</h3><div class="plist">${g.map(p => projCard(p, s === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : s === 'approved' && S.pclose !== p.id ? `<div class="acts"><button class="sm" data-pclose="${p.id}">申請結案</button></div>` : '')).join('')}</div>` : ''; }).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
   }
   function projReview() {
     const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
-    const done = S.projects.filter(p => p.status !== 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
+    const closing = S.projects.filter(p => p.status === 'closing').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
+    const done = S.projects.filter(p => p.status !== 'pending' && p.status !== 'closing').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
     return `<section class="card"><h2>待審核的核銷專案（${all.length}）</h2><p class="meta">部門主管提出的專案與預算。這裡只審專案本身；專案底下的報銷單，仍在「待審核」分頁逐筆審。</p>
       ${all.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pok="${p.id}">核准專案</button><button class="sm" data-pno="${p.id}">退回修改</button></div>`)).join('') || '<p class="empty">沒有待審核的專案。</p>'}</section>
+      <section class="card"><h2>待結案的專案（${closing.length}）</h2><p class="meta">部門主管申請結案。核准後，專案的實際花費就此固定，員工不能再把費用歸屬到這個專案。</p>
+      ${closing.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pcok="${p.id}">核准結案</button><button class="sm" data-pcno="${p.id}">退回結案申請</button></div>`)).join('') || '<p class="empty">沒有待結案的專案。</p>'}</section>
       <section class="card"><h2>已處理的專案（${done.length}）</h2>${done.map(p => projCard(p)).join('')}</section>`;
   }
   function saveProject() {
@@ -522,7 +547,7 @@
   function approverHome(r) {
     const q = pend(r), late = q.filter(c => wait(c) >= RU.remindDays[1]), tab = r === 'dir' ? 'queue' : 'queue';
     const tiles = [[q.length, '待我簽核'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0]];
-    if (r === 'fin') { const ready = S.claims.filter(c => c.step === 4 && !c.paid); tiles.push([S.projects.filter(p => p.status === 'pending').length, '待審核專案'], [ready.length, '待撥款'], [md(R.nextBatch(T, RU.batchDays, H)), '下一個撥款日']); }
+    if (r === 'fin') { const ready = S.claims.filter(c => c.step === 4 && !c.paid); tiles.push([S.projects.filter(p => p.status === 'pending' || p.status === 'closing').length, '待審核專案（含結案）'], [ready.length, '待撥款'], [md(R.nextBatch(T, RU.batchDays, H)), '下一個撥款日']); }
     if (r === 'dir') { const going = S.claims.filter(c => c.step < 4 && !c.back); tiles.push([going.length, '全公司簽核中'], [going.filter(c => wait(c) >= RU.remindDays[1]).length, `全公司等待 ${RU.remindDays[1]} 天以上`, going.some(c => wait(c) >= RU.remindDays[1])]); }
     return `<section class="card"><h2>總覽</h2>${kpis(tiles)}<h3>等最久的五筆</h3>${recentTable(q.slice(0, 5), tab, '沒有待處理的單，全部清空了。')}
       <div class="quick"><button class="sm yes" data-tab="queue">前往簽核</button>${r === 'dir' ? '<button class="sm" data-tab="track">看全公司簽核追蹤</button>' : ''}${r === 'fin' ? '<button class="sm" data-tab="proj">審核專案</button><button class="sm" data-tab="pay">前往撥款</button>' : ''}${r === 'store' ? '<button class="sm" data-tab="proj">新增核銷專案</button>' : ''}</div></section>`;
@@ -544,7 +569,7 @@
     if (r === 'store') return [
       ['home', '總覽', () => approverHome('store'), storeSide],
       ['queue', '待我簽核', () => queue('store', '待部門主管核准'), null, pend('store').length],
-      ['proj', '核銷專案', projMgr, null, S.projects.filter(p => p.center === SEED.me.store && p.status === 'back').length],
+      ['proj', '核銷專案', projMgr, null, S.projects.filter(p => p.center === SEED.me.store && (p.status === 'back' || (p.status === 'approved' && p.closeBack))).length],
       ['log', '通知紀錄', () => logPage('store'), null]];
     if (r === 'dir') return [
       ['home', '總覽', () => approverHome('dir'), dirSide],
@@ -554,7 +579,7 @@
     return [
       ['home', '總覽', () => approverHome('fin'), finSide],
       ['queue', '待審核', () => queue('fin', '待財務審核'), null, pend('fin').length],
-      ['proj', '專案審核', projReview, null, S.projects.filter(p => p.status === 'pending').length],
+      ['proj', '專案審核', projReview, null, S.projects.filter(p => p.status === 'pending' || p.status === 'closing').length],
       ['pay', '撥款', finPay, finBatches, ready().length],
       ['analysis', '預算分析', finAnalysis, null],
       ['log', '通知紀錄', () => logPage('fin'), null]];
@@ -640,6 +665,7 @@
   // 常見退件原因：先從下拉選單選，不在清單裡再選「其他」自行填寫
   const BACK_REASONS = {
     claim: ['單據不清楚，請重新拍照上傳', '缺少買方統編，或統編不是公司統編', '金額與單據不符', '費用類別或成本歸屬選錯', '缺少佐證資料（例如出差申請、刷卡簽單、與會名單）', '單據超過報銷期限，請補延遲說明'],
+    projclose: ['還有未入帳的費用，請確認後再結案', '超支原因說明不足，請補充', '請補上專案成果', '專案期間還沒結束，請確認是否要提前結案'],
     proj: ['請補上預估費用明細', '預算金額偏高，請說明估算依據', '專案期間不合理，請調整', '應併入既有專案，請改用既有專案', '歸屬部門不正確']
   };
   function openBack(kind, id, by, meta) {
@@ -669,6 +695,18 @@
     if (b.dataset.pok) { const p = S.projects.find(x => x.id === b.dataset.pok); p.status = 'approved'; p.h.push([T, ME.fin, '核准']); say(`財務 ${ME.fin} 核准專案「${p.name}」，${p.center} 的員工現在可以把費用歸屬到這個專案`); render(); return; }
     if (b.dataset.pno) { openBack('proj', b.dataset.pno, ME.fin, '部門主管修改後會直接回到財務審核。'); return; }
     if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: p.purpose }; render(); window.scrollTo(0, 0); return; }
+    if (b.dataset.pclose) {
+      const p = S.projects.find(x => x.id === b.dataset.pclose), open = projOpen(p);
+      if (open.length) { toast(`還有 ${open.length} 張歸屬這個專案的報銷單在簽核中或待補件，簽完再申請結案`); return; }
+      S.pclose = p.id; render(); $('psum').focus(); return;
+    }
+    if (b.dataset.pcx) { S.pclose = null; render(); return; }
+    if (b.dataset.pcok) {
+      const p = S.projects.find(x => x.id === b.dataset.pcok), used = projUsed(p);
+      Object.assign(p, { status: 'closed', spent: used, closed: T }); p.h.push([T, ME.fin, `結案，${overText(used, p)}${used <= p.budget ? ' 歸回部門預算' : ''}`]);
+      say(`財務 ${ME.fin} 核准專案「${p.name}」結案（${overText(used, p)}），已通知 ${p.by}`); render(); return;
+    }
+    if (b.dataset.pcno) { openBack('projclose', b.dataset.pcno, ME.fin, '退回後專案回到「進行中」，部門主管補充後可以再申請結案。'); return; }
     if (b.id === 'pcancel') { S.pdraft = null; render(); return; }
     const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
     if (b.dataset.ok) { approve(c); render(); }
@@ -713,9 +751,12 @@
     if (e.target.name === 'region') { readForm(); const rg = e.target.value; if ((TYPES[D.type] || {}).region !== rg) D.type = 'other'; if (rg === 'FX' && D.currency === 'TWD') { D.currency = 'USD'; D.rate = SEED.rates.USD; } if (rg === 'TW') { D.currency = 'TWD'; D.rate = 1; } render(); return; }
     updateForm();
   });
-  document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } if (e.target.id === 'pf') { e.preventDefault(); saveProject(); } });
+  document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } if (e.target.id === 'pf') { e.preventDefault(); saveProject(); } if (e.target.dataset.pcf) { e.preventDefault(); submitClose(S.projects.find(x => x.id === e.target.dataset.pcf)); } });
   $('dlg').addEventListener('close', () => {
-    if ($('dlg').returnValue === 'ok' && backId && backKind === 'proj') {
+    if ($('dlg').returnValue === 'ok' && backId && backKind === 'projclose') {
+      const p = S.projects.find(x => x.id === backId); p.status = 'approved'; p.closeBack = backText(); p.h.push([T, backBy, '退回結案申請：' + p.closeBack]);
+      say(`財務 ${backBy} 退回專案「${p.name}」的結案申請：${p.closeBack}（已通知 ${p.by}）`); render();
+    } else if ($('dlg').returnValue === 'ok' && backId && backKind === 'proj') {
       const p = S.projects.find(x => x.id === backId); p.status = 'back'; p.back = backText(); p.h.push([T, backBy, '退回：' + p.back]);
       say(`財務 ${backBy} 退回專案「${p.name}」：${p.back}（已通知 ${p.by}）`); render();
     } else if ($('dlg').returnValue === 'ok' && backId) {

@@ -179,3 +179,6 @@ dialog label{margin:12px 0 6px}
 .pbar{height:6px;background:var(--pl);border-radius:3px;overflow:hidden;margin:6px 0}.pbar i{display:block;height:100%;background:var(--ink)}
 .pbar.hi i{background:#ef9f27}.pbar.over i{background:var(--bad)}.pbar.done i{background:var(--mute)}
 @media (max-width:560px){.proj{grid-template-columns:1fr;gap:10px}.pfig{border-left:0;padding-left:0}}
+
+.pclose{margin-top:10px;padding:12px;border:1px solid var(--pl);border-radius:10px;background:var(--bg)}
+.pclose p{margin:0 0 8px}.pclose label{display:block;margin-bottom:8px}.pclose textarea{width:100%;box-sizing:border-box;margin-top:4px;font:inherit}
