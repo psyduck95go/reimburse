@@ -197,3 +197,28 @@ dialog label{margin:12px 0 6px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .plink{background:none;border:0;padding:6px 2px;min-height:0;font:inherit;font-size:14px;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .plink:hover{color:var(--mute)}
+
+/* 本部門的專案：狀態切換 */
+.pnew{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.pnew h2{margin:0}.pnew .go{margin:0}
+.pviews{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px;max-width:760px}
+.pview{min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid var(--pl);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.pview b{margin-left:6px;font-size:13px;color:var(--mute)}
+.pview.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.pview.on b{color:var(--bg)}
+
+/* 首頁「下一步」：每一列 = 數字、要做的事、按鈕 */
+.next h2{margin-bottom:8px}
+.todo{list-style:none;margin:0;padding:0}
+.todo li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--pl)}
+.todo li:first-child{border-top:0;padding-top:4px}
+.tn{font-size:26px;font-weight:700;line-height:1;text-align:center}
+.todo li.bad .tn{color:var(--bad)}.todo li.warn .tn{color:var(--warn)}
+.tt b{font-size:16px}.tt p{margin:2px 0 0}
+.todo .sm{margin:0;white-space:nowrap}
+.todo-done{margin:0;color:var(--ok);font-weight:700}
+@media (max-width:520px){.todo li{grid-template-columns:40px minmax(0,1fr)}.todo .sm{grid-column:2;justify-self:start}}
+/* 頁首精簡：縮小標題與留白，重設改成文字連結，讓各角色的「下一步」在第一屏就看得到 */
+header.band{padding-top:clamp(14px,2vw,24px);padding-bottom:clamp(14px,2vw,24px)}
+header h1{font-size:clamp(24px,3.4vw,34px)}
+header .note{max-width:60ch}
+header #reset{border:0;min-height:36px;padding:0 6px;font-size:13px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+header nav button{min-height:40px;padding:0 16px;font-size:15px}
