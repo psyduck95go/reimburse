@@ -144,7 +144,7 @@
 
   // ---------- 員工：送單 ----------
   let D = null; // 目前填寫中的單據
-  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', buyerOk: false, no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '', stub: false, period: '', need: [] });
+  const blankDraft = () => ({ type: '', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', buyerOk: false, no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '', stub: false, period: '', need: [] });
   const needBuyer = () => D && D.region === 'TW' && !!(TYPES[D.type] || {}).vat;
   const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
   function gallery() {
@@ -155,7 +155,7 @@
   }
   function empForm() {
     if (!D) D = blankDraft();
-    const types = Object.entries(TYPES).filter(([k, t]) => t.region === D.region || k === 'other').map(([k, t]) => opt(k, t.name, D.type)).join('');
+    const types = `<option value="" disabled${D.type ? '' : ' selected'}>請下拉選擇</option>` + Object.entries(TYPES).filter(([k, t]) => t.region === D.region || k === 'other').map(([k, t]) => opt(k, t.name, D.type)).join('');
     const ec = D.editId ? S.claims.find(x => x.id === D.editId) : null;
     return `<section class="card"><h2>${ec ? '補件：修改後重新送出' : '送一張報銷'}</h2>
     ${ec ? `<p class="st bad">退回原因：${esc(ec.back)}<br><span class="meta">改好後送出，會直接回到「${STEPS[ec.step]}」，前面已核准的關卡不用重跑。</span></p>` : '<p class="meta">上傳單據後，系統辨識欄位並依核銷規則與預算進行驗證，申請人確認後即可送出。</p>'}
@@ -170,7 +170,7 @@
         <fieldset class="seg"><legend>先選國內或國外</legend>
           <label><input type="radio" name="region" value="TW"${D.region === 'TW' ? ' checked' : ''}> 國內</label>
           <label><input type="radio" name="region" value="FX"${D.region === 'FX' ? ' checked' : ''}> 國外</label></fieldset>
-        <label>單據類型（${D.region === 'FX' ? '國外' : '國內'}）<select id="type">${types}</select></label>
+        <label class="${D.type ? '' : 'need'}">單據類型（${D.region === 'FX' ? '國外' : '國內'}）<select id="type">${types}</select></label>
         <label>單據日期<input id="date" type="date" value="${esc(D.date)}"></label>
         <label>店家或賣方<input id="seller" value="${esc(D.seller)}"></label>
         <label class="tw">賣方統編<input id="sellerId" inputmode="numeric" value="${esc(D.sellerId)}"></label>
@@ -222,12 +222,13 @@
     const f = $('f'); f.classList.toggle('is-fx', D.region === 'FX');
     $('amt').readOnly = D.region === 'FX';
     $('buyerBox').hidden = !needBuyer();
+    $('type').closest('label').classList.toggle('need', !D.type);
     (D.need || []).forEach(id => { const el = $(id); if (el) el.closest('label').classList.toggle('need', !String(el.value).trim()); });
     const ctx = { SEED, TYPES, claims: S.claims.filter(c => c.id !== D.editId) };
     const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
     const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
     const li = x => `<li class="${x.lv}">${esc(x.t)}</li>`;
-    $('checks').innerHTML = (D.type === 'other' && !D.no && !D.amount) ? '<p class="meta">上傳單據或輸入金額後，此處顯示驗證結果。</p>'
+    $('checks').innerHTML = ((!D.type || D.type === 'other') && !D.no && !D.amount) ? '<p class="meta">上傳單據或輸入金額後，此處顯示驗證結果。</p>'
       : `<div class="chk2"><div><b>單據驗證</b><ul class="cl">${rc.map(li).join('') || '<li class="meta">輸入單據資料後進行驗證</li>'}</ul></div>
          <div><b>預算比對</b><ul class="cl">${bw.map(li).join('') || '<li class="meta">輸入金額後比對</li>'}</ul></div></div>
          <p class="meta">以上都只是提醒，不會擋住送出。必須完成的只有兩件事：勾選確認買方統編（有統一發票時），以及超過上限時填寫原因。</p>`;
@@ -291,6 +292,7 @@
     fr.readAsDataURL(file);
   }  function submit() {
     readForm(); updateForm();
+    if (!D.type) { toast('請選擇單據類型'); $('type').focus(); return; }
     if (!D.amount) { toast('請先輸入金額'); $('amt').focus(); return; }
     if (!D.date) { toast('請填寫單據日期'); $('date').focus(); return; }
     if (needBuyer() && !D.buyerOk) { toast('請勾選確認單據上的買方統編是公司統編'); $('buyerOk').focus(); return; }
@@ -856,7 +858,7 @@
     if (!e.target.closest || !e.target.closest('#f')) return;
     if (e.target.id === 'currency') { $('rate').value = SEED.rates[e.target.value] || 1; }
     if (e.target.id === 'project' && e.target.value) { const p = SEED.projects.find(x => x.id === e.target.value); if (p) $('center').value = p.center; }
-    if (e.target.name === 'region') { readForm(); const rg = e.target.value; if ((TYPES[D.type] || {}).region !== rg) D.type = 'other'; if (rg === 'FX' && D.currency === 'TWD') { D.currency = 'USD'; D.rate = SEED.rates.USD; } if (rg === 'TW') { D.currency = 'TWD'; D.rate = 1; } render(); return; }
+    if (e.target.name === 'region') { readForm(); const rg = e.target.value; if ((TYPES[D.type] || {}).region !== rg) D.type = ''; if (rg === 'FX' && D.currency === 'TWD') { D.currency = 'USD'; D.rate = SEED.rates.USD; } if (rg === 'TW') { D.currency = 'TWD'; D.rate = 1; } render(); return; }
     updateForm();
   });
   document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } if (e.target.id === 'pf') { e.preventDefault(); saveProject(); } if (e.target.dataset.pcf) { e.preventDefault(); submitClose(S.projects.find(x => x.id === e.target.dataset.pcf)); } });

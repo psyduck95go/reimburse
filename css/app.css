@@ -245,3 +245,4 @@ header{position:relative}
 :root[data-theme=blue] .themes,:root[data-theme=blue] .themes button{color:#c9cfff}
 :root[data-theme=blue] .themes button[aria-pressed=true]{border-color:#fff;color:#fff}
 header.band{padding-top:clamp(34px,3vw,40px)}
+.fields label.need select{background:var(--warnbg);border-color:#e0a800}
