@@ -46,7 +46,7 @@
     return `<div class="filters" data-fkey="${key}">
       <label class="fq"><span class="sr">搜尋</span><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="搜尋姓名、單號、金額"></label>
       ${defs.map(d => { const o = typeof DEF[d].opts === 'function' ? DEF[d].opts() : DEF[d].opts; return `<label><span class="sr">${DEF[d].label}</span><select data-f="${d}">${opt('', DEF[d].label + '：全部', f[d] || '')}${o.map(x => opt(x[0], x[1], f[d] || '')).join('')}</select></label>`; }).join('')}
-      <label><span class="sr">排序</span><select data-f="sort">${opt('new', '排序：日期最新', f.sort || 'new')}${opt('wait', '排序：等最久', f.sort || 'new')}${opt('amt', '排序：金額最高', f.sort || 'new')}</select></label>
+      <label><span class="sr">排序</span><select data-f="sort">${opt('new', '排序：日期最新', f.sort || 'new')}${opt('wait', '排序：等待時間最長', f.sort || 'new')}${opt('amt', '排序：金額最高', f.sort || 'new')}</select></label>
       <span class="meta fcount">顯示 ${shown}／${total} 筆</span>${on ? `<button type="button" class="link" data-fclear="${key}">清除篩選</button>` : ''}</div>`;
   }
 
@@ -137,7 +137,7 @@
     const sl = statusLine(c), told = !c.back && c.step < 4 ? toldNow(c) : null;
     const status = `<p class="sline ${sl.k}">${esc(sl.t)}</p>`
       + (told ? `<p class="meta small">${opts.emp ? '你' : esc(c.who) + ' '}已於 ${md(told.d)} 用 ${esc(told.ch)} 通知 ${esc(approver(c).name)}</p>` : '')
-      + (opts.emp && !c.back && c.step < 4 ? '<p class="meta small">系統會依天數自動提醒；想親自說一聲，可以按下方按鈕。</p>' : '');    return `<div class="claim" id="claim-${c.id}">
+      + (opts.emp && !c.back && c.step < 4 ? '<p class="meta small">系統依提醒機制分級通知簽核者；如需另行聯繫，可使用下方「通知」。</p>' : '');    return `<div class="claim" id="claim-${c.id}">
       <div class="row"><span><b>${esc(c.cat)}</b> <span class="meta">${esc(c.who)}・${esc(where)}・${md(c.date)}</span></span><span class="amt">${nt(c.amt)}</span></div>
       ${receiptLine(c)}${stepsBar(c)}${status}${c.reason ? `<p class="meta small">超出預算原因：${esc(c.reason)}</p>` : ''}${acts || ''}${history(c)}</div>`;
   }
@@ -158,7 +158,7 @@
     const types = Object.entries(TYPES).filter(([k, t]) => t.region === D.region || k === 'other').map(([k, t]) => opt(k, t.name, D.type)).join('');
     const ec = D.editId ? S.claims.find(x => x.id === D.editId) : null;
     return `<section class="card"><h2>${ec ? '補件：修改後重新送出' : '送一張報銷'}</h2>
-    ${ec ? `<p class="st bad">退回原因：${esc(ec.back)}<br><span class="meta">改好後送出，會直接回到「${STEPS[ec.step]}」，前面已核准的關卡不用重跑。</span></p>` : '<p class="meta">先放單據，系統會辨識欄位、檢查規則並比對預算，你只要確認。</p>'}
+    ${ec ? `<p class="st bad">退回原因：${esc(ec.back)}<br><span class="meta">改好後送出，會直接回到「${STEPS[ec.step]}」，前面已核准的關卡不用重跑。</span></p>` : '<p class="meta">上傳單據後，系統辨識欄位並依核銷規則與預算進行驗證，申請人確認後即可送出。</p>'}
     <form id="f" novalidate>
       <div class="lbl">1. 單據</div>
       <div class="acts"><label class="sm filebtn">上傳單據照片<input id="pic" type="file" accept="image/*"></label><button type="button" class="sm" id="pick">選範例單據</button></div>
@@ -194,7 +194,7 @@
         <label>專案或任務<select id="project">${opt('', '不歸屬專案（扣個人額度）', D.project)}${SEED.projects.map(p => opt(p.id, `${p.id} ${p.name}`, D.project)).join('')}</select></label>
       </div>
 
-      <div class="lbl">5. 送出前檢查</div>
+      <div class="lbl">5. 送出前驗證</div>
       <div id="checks"></div>
       <label id="reasonBox" hidden>超出上限的原因（必填）<input id="reason" value="${esc(D.reason)}" placeholder="例如：客戶產線停機，需緊急寄送替換樣品"></label>
       <div class="acts" style="margin-top:16px"><button class="go" type="submit">${ec ? '補件後重新送出' : '送出'}</button><button class="sm" type="button" id="clear">${ec ? '取消補件' : '清除'}</button></div>
@@ -227,8 +227,8 @@
     const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
     const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
     const li = x => `<li class="${x.lv}">${esc(x.t)}</li>`;
-    $('checks').innerHTML = (D.type === 'other' && !D.no && !D.amount) ? '<p class="meta">放上單據或輸入金額後，這裡會顯示檢查結果。</p>'
-      : `<div class="chk2"><div><b>單據檢查</b><ul class="cl">${rc.map(li).join('') || '<li class="meta">輸入單據資料後檢查</li>'}</ul></div>
+    $('checks').innerHTML = (D.type === 'other' && !D.no && !D.amount) ? '<p class="meta">上傳單據或輸入金額後，此處顯示驗證結果。</p>'
+      : `<div class="chk2"><div><b>單據驗證</b><ul class="cl">${rc.map(li).join('') || '<li class="meta">輸入單據資料後進行驗證</li>'}</ul></div>
          <div><b>預算比對</b><ul class="cl">${bw.map(li).join('') || '<li class="meta">輸入金額後比對</li>'}</ul></div></div>
          <p class="meta">以上都只是提醒，不會擋住送出。必須完成的只有兩件事：勾選確認買方統編（有統一發票時），以及超過上限時填寫原因。</p>`;
     D.over = bw.some(x => x.lv === 'over'); D.warns = rc.filter(x => x.lv === 'warn').length + bw.filter(x => x.lv !== 'ok').length;
@@ -333,7 +333,7 @@
   const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === SEED.me.store : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
   function queue(r, title) {
     const all = pend(r), defs = r === 'store' ? ['wait', 'cat'] : r === 'dir' ? ['store', 'wait'] : ['center', 'cat', 'wait'], q = applyF('q-' + r, all, defs);
-    return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">預設日期最新的在前，可改成等最久的在前。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
+    return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">預設依日期排序，可改為依等待時間排序。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
   }
   function storeSide() {
     const st = SEED.me.store, s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
@@ -349,7 +349,7 @@
     const tdefs = ['stage', 'store', 'wait'], fl = applyF('dirtop', going, tdefs), top = fl;
     return `<section class="card"><h2>簽核追蹤</h2>${kpis([[going.length, '簽核中'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0], [avg, '平均處理天數（送出到撥款）'], [nt(paidMon), '本月已撥款']])}
       <h3>全公司進行中的單</h3>${filterBar('dirtop', tdefs, going.length, fl.length)}${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
-      <p class="meta">系統會自動提醒；這裡的按鈕是副總想再親自提醒一次時用。</p></section>`;
+      <p class="meta">系統已依提醒機制分級通知；此處供副總另行發送提醒。</p></section>`;
   }
   function dirSide() {
     const ctx = { SEED, claims: S.claims };
@@ -399,7 +399,7 @@
       <p class="meta">推估全月 = 本月合計 ÷ 月進度。差異超過 ${RU.varianceFlag}% 標紅。</p>
       <h3>專案與任務</h3><table class="tbl"><thead><tr><th>專案</th><th>成本中心</th><th class="n">預算</th><th class="n">累計</th><th class="n">簽核中</th><th class="n">剩餘</th><th class="n">執行率</th></tr></thead><tbody>
       ${d.projects.map(x => row('p:' + x.k, `<td>${esc(x.name)}</td><td>${x.center}</td><td class="n">${nt(x.budget)}</td><td class="n">${nt(x.booked)}</td><td class="n">${nt(x.pending)}</td><td class="n">${nt(x.budget - x.total)}</td><td class="n">${Math.round(x.rate)}%</td>`, x.flag)).join('')}</tbody></table>
-      <div class="acts"><button class="sm yes" id="export">下載分析表（CSV，可用 Excel 開啟）</button></div></section>`;
+      <div class="acts"><button class="sm yes" id="export">下載分析表（含逐筆明細，CSV 可用 Excel 開啟）</button></div></section>`;
     if (S.drill) html += drillBox(S.drill);
     return html;
   }
@@ -424,15 +424,28 @@
     d.cats.forEach(x => L.push([x.k, x.b, x.tot, Math.round(x.proj), x.ly, x.diff === null ? '' : Math.round(x.diff)]));
     L.push([]); L.push(['專案', '成本中心', '預算', '累計', '簽核中', '剩餘', '執行率%']);
     d.projects.forEach(x => L.push([x.name, x.center, x.budget, x.booked, x.pending, x.budget - x.total, Math.round(x.rate)]));
+    // 逐筆明細：每一張申請單一列，加上系統匯入的已入帳金額，可在 Excel 依部門、類別、專案自行樞紐分析
+    const mon = R.monthOf(T), allP = S.projects || SEED.projects, pname = id => { const p = allP.find(x => x.id === id); return p ? p.id + ' ' + p.name : id; };
+    L.push([]); L.push(['逐筆明細']);
+    L.push(['單號', '送出日', '單據日期', '申請人', '申請部門', '成本中心', '費用類別', '歸屬專案', '單據類型', '單據號碼', '原幣', '原幣金額', '匯率', '金額（NT$）', '狀態', '目前關卡', '目前簽核者', '撥款批次', '計入本月成本中心預算', '超支或補充說明']);
+    S.claims.slice().sort((a, b) => R.subDate(a) < R.subDate(b) ? -1 : 1).forEach(c => {
+      const r = c.receipt || {}, t = TYPES[r.type], open = !c.back && c.step < 4;
+      const st = c.back ? '退回補件' : c.step >= 4 ? (c.paid ? '已撥款' : '待撥款') : '簽核中';
+      L.push([c.id, R.subDate(c), c.date, c.who, c.store, c.project ? '（專案）' : c.center, c.cat, c.project ? pname(c.project) : '', t ? t.name : '', r.no || '',
+        r.currency || 'TWD', r.orig ?? c.amt, r.rate ?? 1, c.amt, st, c.back ? '待申請人補件' : STEPS[c.step], open ? approver(c).name : '', c.paid || '',
+        !c.back && !c.project && R.monthOf(R.subDate(c)) === mon ? '是' : '否', c.back ? '退回原因：' + c.back : (c.reason || '')]);
+    });
+    CENTERS.forEach(cn => Object.entries(SEED.ledger[cn] || {}).forEach(([k, n]) => L.push(['', mon, '', '系統匯入', cn, cn, k, '', '已入帳彙總', '', 'TWD', n, 1, n, '已入帳', '', '', '', '是', '本月 ERP 已入帳金額'])));
+    allP.filter(p => p.booked).forEach(p => L.push(['', '', '', '系統匯入', p.center, '（專案）', '', pname(p.id), '已入帳彙總', '', 'TWD', p.booked, 1, p.booked, '已入帳', '', '', '', '否', '專案先前已入帳金額']));
     const csv = '﻿' + L.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `預算分析_${T}.csv`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('已下載分析表');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `預算分析_含逐筆明細_${T}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('已下載分析表（含逐筆明細）');
   }
   const LOG_KEY = { emp: [SEED.me.name], store: [ME.store, SEED.me.store], dir: [ME.dir], fin: [ME.fin, '撥款'] };
   function logPage(r) {
     const all = S.log, f = fget('log-' + r), mineOnly = f.all !== '1';
     const list = all.filter(t => (!mineOnly || LOG_KEY[r].some(k => t.includes(k))) && (!f.q || t.includes(f.q)));
-    return `<section class="card log"><h2>通知紀錄</h2><p class="meta">系統自動提醒與各種通知都記在這裡。正式版改用 Email 或公司內部通訊送出。</p>
+    return `<section class="card log"><h2>通知紀錄</h2><p class="meta">提醒機制發出的通知與各項通知紀錄。正式版改用 Email 或公司內部通訊送出。</p>
       <div class="filters" data-fkey="log-${r}"><label class="fq"><span class="sr">搜尋</span><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="搜尋姓名、類別"></label>
       <label><span class="sr">範圍</span><select data-f="all">${opt('', '只看跟我有關的', f.all || '')}${opt('1', '全部', f.all || '')}</select></label><span class="meta fcount">顯示 ${list.length}／${all.length} 筆</span></div>
       ${list.map(t => `<p>${esc(t)}</p>`).join('') || '<p class="empty">沒有符合條件的紀錄。</p>'}</section>`;
@@ -610,8 +623,8 @@
     const back = all.filter(c => c.back), slow = all.filter(c => !c.back && c.step < 4 && wait(c) >= RU.remindDays[1] && !toldNow(c));
     return nextSteps([
       back.length && { lv: 'bad', n: back.length, t: '張單被退回，等你補件', d: esc(back[0].back), b: ['補件', back.length === 1 ? `data-edit="${back[0].id}"` : 'data-tab="list"'] },
-      { n: '＋', t: '上傳一張新的報銷', d: '拍照或選範例單據，系統會辨識欄位、檢查規則並比對預算', b: ['上傳核銷資料', 'data-tab="new"'] },
-      slow.length && { lv: 'warn', n: slow.length, t: `張單已等待 ${RU.remindDays[1]} 天以上`, d: '系統已自動提醒；想親自說一聲，可以到核銷資料按「通知」', b: ['看核銷資料', 'data-tab="list"'] }
+      { n: '＋', t: '上傳一張新的報銷', d: '拍照或選範例單據，系統辨識欄位並依核銷規則與預算進行驗證', b: ['上傳核銷資料', 'data-tab="new"'] },
+      slow.length && { lv: 'warn', n: slow.length, t: `張單已等待 ${RU.remindDays[1]} 天以上`, d: '系統已依提醒機制通知簽核者；如需另行聯繫，可至核銷資料使用「通知」', b: ['看核銷資料', 'data-tab="list"'] }
     ]) + `<section class="card"><h2>近五筆報銷</h2>${recentTable(list, 'list', '還沒有報銷紀錄。')}</section>`;
   }
   function approverHome(r) {
@@ -632,7 +645,7 @@
       items.push((pp.length + pc.length) && { n: pp.length + pc.length, t: '個專案等你審核', d: [pp.length && `新專案 ${pp.length} 個`, pc.length && `結案申請 ${pc.length} 個`].filter(Boolean).join('・'), b: ['審核專案', 'data-tab="proj"'] });
       items.push(ready.length && { n: ready.length, t: '筆待撥款', d: `合計 ${nt(ready.reduce((a, c) => a + c.amt, 0))}，下一個撥款日 ${md(R.nextBatch(T, RU.batchDays, H))}`, b: ['前往撥款', 'data-tab="pay"'] });
     }
-    return nextSteps(items) + `<section class="card"><h2>等最久的五筆</h2>${recentTable(q.slice(0, 5), 'queue', '沒有待處理的單，全部清空了。')}</section>`;
+    return nextSteps(items) + `<section class="card"><h2>優先處理案件</h2><p class="meta">依等待工作天數排序，列出前五筆。</p>${recentTable(q.slice(0, 5), 'queue', '沒有待處理的單，全部清空了。')}</section>`;
   }
 
   // ---------- 繪製 ----------
@@ -668,7 +681,10 @@
   }
   const tabOf = r => { S.tabs = S.tabs || {}; return S.tabs[r] || 'home'; };
   function goTab(tab, focusId) { S.tabs = S.tabs || {}; S.tabs[S.role] = tab; S.focus = focusId || null; if (focusId) S.filters = {}; S.drill = null; render(); }
+  function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('reimburse-theme', t); } catch (e) { } markTheme(); }
+  function markTheme() { const t = document.documentElement.dataset.theme || 'light'; document.querySelectorAll('[data-theme-set]').forEach(x => x.setAttribute('aria-pressed', x.dataset.themeSet === t)); }
   function render() {
+    markTheme();
     S.projects = S.projects || clone(ORIG_PROJECTS); SEED.projects = S.projects.filter(p => p.status === 'approved');
     nav(); const r = S.role, ps = pages(r);
     const p = ps.find(x => x[0] === tabOf(r)) || ps[0];
@@ -704,7 +720,7 @@
   function openNotify(c) {
     N = c; const ap = approver(c), w = wait(c), ch = S.lastCh || 'chat';
     $('ntitle').textContent = `通知 ${ap.name}`;
-    $('nbody').innerHTML = `<p class="meta">系統已經會自動提醒，這裡是你想親自說一聲時用。草稿已依工作禮儀寫好，可以直接修改。</p>
+    $('nbody').innerHTML = `<p class="meta">系統已依提醒機制分級通知；此處供您另行聯繫。範本已依商務禮儀擬妥，可直接修改。</p>
       ${w === 0 ? '<p class="hint">這張單今天才送到，主管可能還沒看到，建議明天再提醒。</p>' : ''}
       <fieldset class="chan" style="border:0;padding:0"><legend class="sr">通知管道</legend>
         <label><input type="radio" name="nch" value="chat"${ch === 'chat' ? ' checked' : ''}>公司內部通訊</label>
@@ -763,6 +779,7 @@
     if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; S.via = null; render(); return; }
     if (b.dataset.tab) { goTab(b.dataset.tab); window.scrollTo(0, 0); return; }
     if (b.dataset.goto) { const [tb, id] = b.dataset.goto.split(':'); goTab(tb, +id); return; }
+    if (b.dataset.themeSet) { setTheme(b.dataset.themeSet); return; }
     if (b.id === 'reset') { if (confirm('要清除所有操作，回到範例資料嗎？')) { localStorage.removeItem(KEY); S = seed(); D = null; render(); toast('已重設範例資料'); } return; }
     if (b.id === 'pick') { const g = $('gallery'); g.hidden = !g.hidden; b.textContent = g.hidden ? '選範例單據' : '收起範例單據'; return; }
     if (b.dataset.sample) { $('gallery').hidden = true; useSample(b.dataset.sample); return; }

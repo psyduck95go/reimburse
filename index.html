@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('reimburse-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
 </head>
 <body>
 <header class="band">
@@ -16,7 +17,7 @@
     <p class="note">課程專案可點擊雛形，人名、部門、金額與單據皆為範例資料。切換角色，看同一張單怎麼從辨識、簽核一路走到撥款與分析。</p>
     <p id="who"></p>
   </div>
-  <nav aria-label="切換角色"><span id="roles" style="display:contents"></span><button id="reset" type="button">重設範例資料</button></nav>
+  <nav aria-label="切換角色"><span id="roles" style="display:contents"></span><span class="themes" role="group" aria-label="介面樣式"><button type="button" data-theme-set="light" title="白">白</button><button type="button" data-theme-set="dark" title="黑">黑</button><button type="button" data-theme-set="blue" title="企業藍">藍</button></span><button id="reset" type="button">重設範例資料</button></nav>
 </header>
 <div class="band"><main id="main"><div id="tabbar"></div><div id="left"></div><aside id="right"></aside></main></div>
 <div class="toast" id="toast" role="status"></div>

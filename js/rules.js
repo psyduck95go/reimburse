@@ -1,4 +1,4 @@
-// 規則引擎：日期與工作天、撥款日、統一發票文字辨識、單據檢查、預算警示。
+// 規則引擎：日期與工作天、撥款日、統一發票文字辨識、單據驗證、預算警示。
 // 不碰畫面，方便之後搬到後端。
 (function () {
   const R = {};
@@ -75,7 +75,7 @@
   const nt = n => 'NT$' + Math.round(n).toLocaleString('en-US');
   R.nt = nt;
 
-  // 單據檢查：只提醒，不阻擋
+  // 單據驗證：只提醒，不阻擋
   R.checkReceipt = (f, ctx) => {
     const { SEED, TYPES, claims } = ctx, out = [], t = TYPES[f.type] || TYPES.other;
     const ok = s => out.push({ lv: 'ok', t: s }), warn = s => out.push({ lv: 'warn', t: s });
@@ -97,7 +97,7 @@
     if (t.dup) {
       ok('二聯式發票可以報帳，但不能扣抵進項稅額（要扣抵時，請店家改開三聯式並打公司統編）');
       f.sellerId ? ok(`賣方統編 ${f.sellerId}（統一發票專用章）`) : warn('請確認有蓋店家的「統一發票專用章」，並填入章上的賣方統編');
-      if (!no) warn('請填寫發票號碼（左上角兩碼英文加 8 碼數字），系統才能檢查是否重複報銷');
+      if (!no) warn('請填寫發票號碼（左上角兩碼英文加 8 碼數字），系統才能驗證是否重複報銷');
     }
     if (f.stub) warn('這張看起來是第一聯「存根聯」（店家留存）。報銷請附第二聯「收執聯」');
     if (f.period && f.date) {

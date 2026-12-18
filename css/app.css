@@ -13,7 +13,7 @@ h3{font-size:17px;margin:20px 0 8px}
 nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 nav button,#reset{font:inherit;font-size:16px;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;cursor:pointer}
 nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-nav b{background:var(--y);color:#111;border-radius:999px;padding:0 7px;font-size:13px;margin-left:6px}
+nav b{background:var(--y);color:var(--yink);border-radius:999px;padding:0 7px;font-size:13px;margin-left:6px}
 #reset{font-size:14px;min-height:36px;border-width:1px;color:var(--mute);border-color:var(--mute)}
 main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;max-width:1240px}
 main.wide{grid-template-columns:minmax(0,1fr)}
@@ -37,7 +37,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,[tabindex]:focus-v
 .acts .go{margin-top:0}
 .go{font:inherit;font-weight:700;min-height:44px;padding:0 24px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);cursor:pointer;margin-top:16px}
 .sm{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
-.yes{background:var(--y);color:#111;border-color:var(--y);font-weight:700}
+.yes{background:var(--y);color:var(--yink);border-color:var(--y);font-weight:700}
 .filebtn{position:relative;overflow:hidden;font-weight:500}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
 .filebtn:focus-within{outline:3px solid var(--y);outline-offset:2px}
@@ -67,7 +67,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,[tabindex]:focus-v
 .steps{display:flex;gap:4px;margin-top:10px}
 .steps span{flex:1;font-size:13px;text-align:center;padding:4px 2px;border-radius:6px;background:var(--pl);color:var(--mute)}
 .steps .d{background:var(--ink);color:var(--bg)}
-.steps .c{background:var(--y);color:#111;font-weight:700}
+.steps .c{background:var(--y);color:var(--yink);font-weight:700}
 .steps .x{background:var(--bad);color:#fff}
 .st{font-size:14px;margin:8px 0 0;padding:6px 10px;border-radius:8px}
 .st.lv0,.st.lv1{background:var(--bg)}
@@ -132,7 +132,7 @@ dialog label{margin:12px 0 6px}
 /* 角色分頁與總覽 */
 #tabbar{grid-column:1/-1}
 #tabbar .tabs{margin:0;overflow-x:auto;white-space:nowrap}
-#tabbar .tabs b{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--y);color:#111;font-size:12px;line-height:20px}
+#tabbar .tabs b{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--y);color:var(--yink);font-size:12px;line-height:20px}
 .recent td,.recent th{vertical-align:top}
 .recent .where{font-size:14px}
 .recent .where.bad{color:var(--bad);font-weight:700}
@@ -222,3 +222,22 @@ header h1{font-size:clamp(24px,3.4vw,34px)}
 header .note{max-width:60ch}
 header #reset{border:0;min-height:36px;padding:0 6px;font-size:13px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
 header nav button{min-height:40px;padding:0 16px;font-size:15px}
+
+/* 介面樣式：白（預設）、黑、企業藍 */
+:root{--yink:#111;--brand:#1a2fe0}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=blue]{color-scheme:light;--y:var(--brand);--yink:#fff;--pl:#d9def5;--card:#f1f3fc;--ink:#0d1440}
+:root[data-theme=blue] header{background:var(--brand);color:#fff}
+:root[data-theme=blue] header .note,:root[data-theme=blue] header #reset{color:#dfe3ff}
+:root[data-theme=blue] header nav button{border-color:#fff;color:#fff}
+:root[data-theme=blue] header nav button[aria-pressed=true]{background:#fff;color:var(--brand)}
+:root[data-theme=blue] nav b{background:#fff;color:var(--brand)}
+:root[data-theme=blue] .go,:root[data-theme=blue] .pview.on{background:var(--brand);border-color:var(--brand);color:#fff}
+:root[data-theme=blue] input:focus-visible,:root[data-theme=blue] select:focus-visible,:root[data-theme=blue] button:focus-visible{outline-color:#6f7dff}
+:root[data-theme=blue] header button:focus-visible{outline-color:#fff}
+.themes{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--mute);border-radius:999px;margin-left:4px}
+header nav .themes button{min-height:30px;padding:0 10px;font-size:13px;border:0;border-radius:999px}
+header nav .themes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:root[data-theme=blue] header nav .themes{border-color:#fff}
+:root[data-theme=blue] header nav .themes button[aria-pressed=true]{background:#fff;color:var(--brand)}
