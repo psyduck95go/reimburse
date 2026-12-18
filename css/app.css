@@ -236,8 +236,12 @@ header nav button{min-height:40px;padding:0 16px;font-size:15px}
 :root[data-theme=blue] .go,:root[data-theme=blue] .pview.on{background:var(--brand);border-color:var(--brand);color:#fff}
 :root[data-theme=blue] input:focus-visible,:root[data-theme=blue] select:focus-visible,:root[data-theme=blue] button:focus-visible{outline-color:#6f7dff}
 :root[data-theme=blue] header button:focus-visible{outline-color:#fff}
-.themes{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--mute);border-radius:999px;margin-left:4px}
-header nav .themes button{min-height:30px;padding:0 10px;font-size:13px;border:0;border-radius:999px}
-header nav .themes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-:root[data-theme=blue] header nav .themes{border-color:#fff}
-:root[data-theme=blue] header nav .themes button[aria-pressed=true]{background:#fff;color:var(--brand)}
+header{position:relative}
+.themes{position:absolute;top:10px;right:max(5vw,16px);display:flex;align-items:center;gap:2px;font-size:12px;color:var(--mute)}
+.themes span{margin-right:4px}
+.themes button{font:inherit;font-size:12px;min-height:26px;min-width:30px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--mute);cursor:pointer}
+.themes button:hover{color:var(--ink)}
+.themes button[aria-pressed=true]{border-color:var(--mute);color:var(--ink);font-weight:700}
+:root[data-theme=blue] .themes,:root[data-theme=blue] .themes button{color:#c9cfff}
+:root[data-theme=blue] .themes button[aria-pressed=true]{border-color:#fff;color:#fff}
+header.band{padding-top:clamp(34px,3vw,40px)}
