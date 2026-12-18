@@ -18,6 +18,34 @@
   const fmtNum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
   let S;
 
+  // ---------- 篩選器 ----------
+  const fget = key => { S.filters = S.filters || {}; return S.filters[key] || (S.filters[key] = {}); };
+  const projName = c => (c.project ? (SEED.projects.find(p => p.id === c.project) || {}).name || '' : '');
+  const matchQ = (c, q) => {
+    const k = q.replace(/[,\s]/g, '').toLowerCase();
+    return [c.who, c.cat, c.center, c.store, projName(c), c.receipt && c.receipt.no, c.amt].join(' ').replace(/,/g, '').toLowerCase().includes(k);
+  };
+  const DEF = {
+    status: { label: '狀態', opts: [['going', '簽核中'], ['back', '被退回'], ['ready', '待撥款'], ['paid', '已撥款']],
+      test: (c, v) => v === 'going' ? c.step < 4 && !c.back : v === 'back' ? !!c.back : v === 'ready' ? c.step === 4 && !c.paid : !!c.paid },
+    cat: { label: '類別', opts: () => SEED.categories.map(c => [c, c]), test: (c, v) => c.cat === v },
+    wait: { label: '等待', opts: [['1', '等待 1 天以上'], ['3', '等待 3 天以上'], ['5', '等待 5 天以上']], test: (c, v) => c.step < 4 && !c.back && wait(c) >= +v },
+    store: { label: '門市', opts: () => Object.keys(A).filter(k => SEED.budgets[k]).map(s => [s, s]), test: (c, v) => c.store === v },
+    stage: { label: '卡在', opts: [['1', '店長核'], ['2', '處長核'], ['3', '財務審']], test: (c, v) => c.step === +v },
+    center: { label: '成本中心', opts: () => CENTERS.map(c => [c, c]), test: (c, v) => c.center === v }
+  };
+  function applyF(key, list, defs) {
+    const f = fget(key);
+    return list.filter(c => (!f.q || matchQ(c, f.q)) && defs.every(d => !f[d] || DEF[d].test(c, f[d])));
+  }
+  function filterBar(key, defs, total, shown) {
+    const f = fget(key), on = Object.values(f).some(Boolean);
+    return `<div class="filters" data-fkey="${key}">
+      <label class="fq"><span class="sr">搜尋</span><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="搜尋姓名、單號、金額"></label>
+      ${defs.map(d => { const o = typeof DEF[d].opts === 'function' ? DEF[d].opts() : DEF[d].opts; return `<label><span class="sr">${DEF[d].label}</span><select data-f="${d}">${opt('', DEF[d].label + '：全部', f[d] || '')}${o.map(x => opt(x[0], x[1], f[d] || '')).join('')}</select></label>`; }).join('')}
+      <span class="meta fcount">顯示 ${shown}／${total} 筆</span>${on ? `<button type="button" class="link" data-fclear="${key}">清除篩選</button>` : ''}</div>`;
+  }
+
   // ---------- 狀態 ----------
   const clone = o => JSON.parse(JSON.stringify(o));
   function seed() {
@@ -43,7 +71,9 @@
     if (step === 1) return A[c.store] || A['台北南京店'];
     return step === 2 ? A.director : A.finance;
   }
-  const lastAt = c => c.h[c.h.length - 1][0];
+  const isNote = e => e[2].startsWith('以') && e[2].includes('通知');
+  const lastAt = c => { const m = c.h.filter(e => !isNote(e)); return m[m.length - 1][0]; };
+  const toldNow = c => c.told && c.told.step === c.step && !c.back && c.told.d >= lastAt(c) ? c.told : null;
   const wait = c => R.bizDays(lastAt(c), T, H);
   function remind(c) {
     const w = wait(c), ap = approver(c), [d1, d2, d3] = RU.remindDays;
@@ -94,7 +124,9 @@
       status = `<p class="st bad">已退回：${esc(c.back)}<br>補件後直接回到「${stepName}」，前面已核准的關卡不用重跑。</p>`;
     } else if (c.step < 4) {
       const r = remind(c);
-      status = `<p class="st lv${r.lv}">${esc(r.t)}${opts.emp ? '<br><span class="meta">不用自己催，系統會依天數自動提醒。</span>' : ''}</p>`;
+      const told = toldNow(c);
+      const toldTxt = told ? `<span class="told">${opts.emp ? '你' : esc(c.who) + ' '}已於 ${md(told.d)} 用 ${esc(told.ch)} 通知 ${esc(approver(c).name)}</span>` : '';
+      status = `<p class="st lv${r.lv}">${esc(r.t)}${toldTxt}${opts.emp ? '<span class="meta told">系統會依天數自動提醒；想親自說一聲，可以按下方按鈕。</span>' : ''}</p>`;
     }
     const e = eta(c);
     return `<div class="claim" id="claim-${c.id}">
@@ -246,7 +278,12 @@
 
   // ---------- 各角色畫面 ----------
   const mine = () => S.claims.filter(c => c.who === SEED.me.name);
-  function emp() { return empForm() + `<section class="card"><h2>我的報銷</h2>${mine().slice().reverse().map(c => card(c, c.back ? `<div class="acts"><button class="sm yes" data-fix="${c.id}">已補件，重新送出</button></div>` : '', { emp: true })).join('')}</section>`; }
+  function emp() {
+    const all = mine().slice().reverse(), defs = ['status', 'cat'], list = applyF('mine', all, defs);
+    const acts = c => c.back ? `<div class="acts"><button class="sm yes" data-fix="${c.id}">已補件，重新送出</button></div>`
+      : c.step < 4 ? (toldNow(c) && toldNow(c).d === T ? `<div class="acts"><button class="sm" disabled>今天已通知 ${esc(approver(c).name)}</button></div>` : `<div class="acts"><button class="sm" data-notify="${c.id}">通知 ${esc(approver(c).name)}</button></div>`) : '';
+    return empForm() + `<section class="card"><h2>我的報銷</h2>${filterBar('mine', defs, all.length, list.length)}${list.map(c => card(c, acts(c), { emp: true })).join('') || '<p class="empty">沒有符合條件的單。</p>'}</section>`;
+  }
   function empSide() {
     const mon = R.monthOf(T), q = RU.personalQuota;
     const used = mine().filter(c => !c.back && !c.project && R.monthOf(R.subDate(c)) === mon).reduce((a, c) => a + c.amt, 0), p = Math.min(100, used / q * 100);
@@ -256,8 +293,8 @@
   }
   const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === '台北南京店' : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
   function queue(r, title) {
-    const q = pend(r);
-    return `<section class="card"><h2>${title}（${q.length}）</h2><p class="meta">等最久的排在最前面。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${q.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
+    const all = pend(r), defs = r === 'store' ? ['wait', 'cat'] : r === 'dir' ? ['store', 'wait'] : ['center', 'cat', 'wait'], q = applyF('q-' + r, all, defs);
+    return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">等最久的排在最前面。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
   }
   function storeSide() {
     const st = '台北南京店', s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
@@ -270,9 +307,9 @@
     const paid = S.claims.filter(c => c.paid);
     const avg = paid.length ? (paid.reduce((a, c) => a + R.bizDays(c.h[0][0], c.h[c.h.length - 1][0], H), 0) / paid.length).toFixed(1) : '—';
     const mon = R.monthOf(T), paidMon = S.batches.filter(b => R.monthOf(b.date) === mon).reduce((a, b) => a + b.ids.reduce((x, id) => x + (S.claims.find(c => c.id === id)?.amt || 0), 0), 0);
-    const top = going.slice().sort((a, b) => wait(b) - wait(a)).slice(0, 5);
+    const tdefs = ['stage', 'store', 'wait'], fl = applyF('dirtop', going, tdefs), top = fl.slice().sort((a, b) => wait(b) - wait(a)).slice(0, 8);
     return `<section class="card"><h2>簽核追蹤</h2>${kpis([[going.length, '簽核中'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0], [avg, '平均處理天數（送出到撥款）'], [nt(paidMon), '本月已撥款']])}
-      <h3>等最久的單</h3>${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
+      <h3>進行中的單（等最久的在前，最多 8 筆）</h3>${filterBar('dirtop', tdefs, going.length, fl.length)}${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
       <p class="meta">系統會自動提醒；這裡的按鈕是處長想再親自提醒一次時用。</p></section>`;
   }
   function dirSide() {
@@ -283,14 +320,15 @@
 
   // ---------- 財務 ----------
   function finReview() {
-    const ready = S.claims.filter(c => c.step === 4 && !c.paid);
-    return queue('fin', '待財務審核') + `<section class="card"><h2>待撥款（${ready.length}）</h2>${ready.length ? ready.map(c => card(c)).join('') + `<div class="acts"><button class="sm yes" id="pay">全部標記已撥款</button><button class="sm" id="csv">複製匯出（貼到 Excel）</button></div>` : '<p class="empty">目前沒有待撥款的單。</p>'}</section>`;
+    const ready = S.claims.filter(c => c.step === 4 && !c.paid), shown = applyF('ready', ready, ['center']);
+    return queue('fin', '待財務審核') + `<section class="card"><h2>待撥款（${ready.length}）</h2>${ready.length > 1 ? filterBar('ready', ['center'], ready.length, shown.length) + '<p class="meta">篩選只影響顯示，撥款會處理全部待撥款的單。</p>' : ''}${ready.length ? shown.map(c => card(c)).join('') + `<div class="acts"><button class="sm yes" id="pay">全部標記已撥款</button><button class="sm" id="csv">複製匯出（貼到 Excel）</button></div>` : '<p class="empty">目前沒有待撥款的單。</p>'}</section>`;
   }
   function finSide() {
     const ready = S.claims.filter(c => c.step === 4 && !c.paid), t = ready.reduce((a, c) => a + c.amt, 0);
-    const batches = S.batches.slice().sort((a, b) => b.date.localeCompare(a.date));
+    const months = [...new Set(S.batches.map(b => R.monthOf(b.date)))].sort().reverse(), fm = fget('batch').m || '';
+    const batches = S.batches.filter(b => !fm || R.monthOf(b.date) === fm).sort((a, b) => b.date.localeCompare(a.date));
     return `<section class="card"><h2>本批撥款總額</h2><div class="big">${nt(t)}</div><p class="meta">下一個撥款日 ${md(R.nextBatch(T, RU.batchDays, H))}（每月 ${RU.batchDays.join('、')} 日，遇假日提前）</p></section>
-    <section class="card"><h2>撥款紀錄</h2>${batches.map(b => { const cs = b.ids.map(id => S.claims.find(c => c.id === id)).filter(Boolean); return `<details class="hist"><summary><b>${esc(b.name)}</b>・${md(b.date)}・${cs.length} 筆・${nt(cs.reduce((a, c) => a + c.amt, 0))}</summary><ol>${cs.map(c => `<li>${esc(c.who)}・${esc(c.cat)}・${nt(c.amt)}</li>`).join('')}</ol></details>`; }).join('')}</section>` + logBox();
+    <section class="card"><h2>撥款紀錄</h2><div class="filters" data-fkey="batch"><label><span class="sr">撥款月份</span><select data-f="m">${opt('', '月份：全部', fm)}${months.map(m => opt(m, `${m.slice(0, 4)} 年 ${+m.slice(5)} 月`, fm)).join('')}</select></label></div>${batches.map(b => { const cs = b.ids.map(id => S.claims.find(c => c.id === id)).filter(Boolean); return `<details class="hist"><summary><b>${esc(b.name)}</b>・${md(b.date)}・${cs.length} 筆・${nt(cs.reduce((a, c) => a + c.amt, 0))}</summary><ol>${cs.map(c => `<li>${esc(c.who)}・${esc(c.cat)}・${nt(c.amt)}</li>`).join('')}</ol></details>`; }).join('')}</section>` + logBox();
   }
   function analysisData() {
     const ctx = { SEED, claims: S.claims }, prog = R.monthProgress(T), F = RU.varianceFlag;
@@ -359,10 +397,64 @@
     const wide = r === 'fin' && S.finTab === 'analysis';
     $('main').classList.toggle('wide', wide);
     const finTabs = r === 'fin' ? `<div class="tabs" role="tablist"><button role="tab" id="t-review" aria-selected="${S.finTab === 'review'}">審核與撥款</button><button role="tab" id="t-analysis" aria-selected="${S.finTab === 'analysis'}">預算分析</button></div>` : '';
-    $('left').innerHTML = finTabs + (r === 'emp' ? emp() : r === 'store' ? queue('store', '待店長核准') : r === 'dir' ? dirOverview() + queue('dir', `待處長核准（超過 ${nt(RU.directorLimit)} 的單）`) : S.finTab === 'analysis' ? finAnalysis() : finReview());
+    const via = S.via ? `<div class="via">從員工傳來的簽核連結開啟（單號 ${S.via}，已標示在下方）。正式版會先要求登入，確認是本人才顯示這個畫面。 <button type="button" class="link" id="unlink">知道了</button></div>` : '';
+    $('left').innerHTML = via + finTabs + (r === 'emp' ? emp() : r === 'store' ? queue('store', '待店長核准') : r === 'dir' ? dirOverview() + queue('dir', `待處長核准（超過 ${nt(RU.directorLimit)} 的單）`) : S.finTab === 'analysis' ? finAnalysis() : finReview());
     $('right').innerHTML = wide ? '' : r === 'emp' ? empSide() : r === 'store' ? storeSide() : r === 'dir' ? dirSide() : finSide();
     if (r === 'emp') updateForm();
     save();
+  }
+
+  // ---------- 員工通知下一位簽核者 ----------
+  // 連結只開到簽核畫面，正式版要先登入才能核准；不做「信中一鍵核准」，避免信件掃描誤觸或轉寄被冒用。
+  const ROLE_OF_STEP = { 1: 'store', 2: 'dir', 3: 'fin' };
+  const reviewLink = c => location.origin + location.pathname + '#review-' + c.id;
+  let N = null; // 目前要通知的單
+  function draft(c, ch) {
+    const ap = approver(c), me = SEED.me, r = c.receipt || {}, t = TYPES[r.type];
+    const rec = (t ? t.name : '單據') + (r.no ? ' ' + r.no : ''), sent = md(c.h[0][0]), w = wait(c);
+    const resent = c.h.some(e => e[2].startsWith('補件後重送'));
+    const proj = c.project ? (SEED.projects.find(p => p.id === c.project) || {}).name : '';
+    const ask = resent ? '我已依您先前的指示補上資料並重新送出，想麻煩您有空時再幫我看一下。'
+      : w >= RU.remindDays[1] ? '想跟您確認這張單是否需要我補充什麼資料，若沒問題，再麻煩您有空時協助簽核。'
+      : '目前在您這一關，想麻煩您有空時協助簽核。';
+    if (ch === 'chat') return `${ap.name}您好，我是${me.store}的${me.name}。\n我在 ${sent} 送出一筆${c.cat}報銷 ${nt(c.amt)}（${rec}），${ask}\n簽核連結：${reviewLink(c)}\n謝謝您！`;
+    const subject = `【報銷簽核】${me.name}・${c.cat} ${nt(c.amt)}（${sent} 送出）`;
+    const body = `${ap.name} 您好：\n\n我是${me.store}的${me.name}。\n我於 ${sent} 送出一筆報銷，${ask}明細如下：\n\n・類別：${c.cat}\n・金額：${nt(c.amt)}\n・單據：${rec}\n・成本歸屬：${proj ? '專案「' + proj + '」' : c.center}\n・送出日期：${sent}\n\n簽核連結（需登入系統）：${reviewLink(c)}\n\n如有需要補充的資料，請直接告訴我，我會盡快處理。\n感謝您的協助！\n\n${me.name}\n${me.store} ${me.title || ''}`.trim();
+    return { subject, body };
+  }
+  function openNotify(c) {
+    N = c; const ap = approver(c), w = wait(c), ch = S.lastCh || 'chat';
+    $('ntitle').textContent = `通知 ${ap.name}`;
+    $('nbody').innerHTML = `<p class="meta">系統已經會自動提醒，這裡是你想親自說一聲時用。草稿已依工作禮儀寫好，可以直接修改。</p>
+      ${w === 0 ? '<p class="hint">這張單今天才送到，主管可能還沒看到，建議明天再提醒。</p>' : ''}
+      <fieldset class="chan" style="border:0;padding:0"><legend class="sr">通知管道</legend>
+        <label><input type="radio" name="nch" value="chat"${ch === 'chat' ? ' checked' : ''}>公司內部通訊</label>
+        <label><input type="radio" name="nch" value="mail"${ch === 'mail' ? ' checked' : ''}>Email</label></fieldset>
+      <div id="nfields"></div>
+      <p class="meta small">連結只會開啟簽核畫面，主管仍需登入後在系統內核准。為了資安，不提供在信件中一鍵核准。</p>`;
+    fillNotify(ch); $('ndlg').returnValue = ''; $('ndlg').showModal();
+  }
+  function fillNotify(ch) {
+    const c = N, ap = approver(c), d = draft(c, ch);
+    $('nsend').textContent = ch === 'mail' ? '開啟郵件程式' : '複製訊息';
+    $('nfields').innerHTML = ch === 'mail'
+      ? `<label for="nto">收件人</label><input id="nto" value="${esc(ap.name)} <${esc(ap.mail || '')}>" readonly>
+         <label for="nsub">主旨</label><input id="nsub" value="${esc(d.subject)}">
+         <label for="ntext">內容</label><textarea id="ntext">${esc(d.body)}</textarea>`
+      : `<label for="ntext">訊息（送給 ${esc(ap.name)}）</label><textarea id="ntext">${esc(d)}</textarea>`;
+  }
+  function sendNotify() {
+    const c = N, ap = approver(c), ch = document.querySelector('input[name=nch]:checked').value, text = $('ntext').value;
+    S.lastCh = ch;
+    if (ch === 'mail') {
+      const a = document.createElement('a');
+      a.href = `mailto:${ap.mail}?subject=${encodeURIComponent($('nsub').value)}&body=${encodeURIComponent(text)}`;
+      window.__lastMailto = a.href; if (!window.__noMail) a.click();
+    } else navigator.clipboard?.writeText(text).catch(() => { });
+    const how = ch === 'mail' ? 'Email' : '公司內部通訊';
+    c.told = { d: T, ch: how, step: c.step }; c.h.push([T, c.who, `以${how}通知 ${ap.name}`]);
+    say(ch === 'mail' ? `已開啟郵件程式，寄給 ${ap.name}；送出後主管畫面會顯示你已通知` : `訊息已複製，貼到公司內部通訊傳給 ${ap.name} 即可`);
+    render();
   }
 
   // ---------- 動作 ----------
@@ -375,7 +467,7 @@
   let backId = null, backBy = null;
   document.addEventListener('click', e => {
     const b = e.target.closest('button,[data-drill]'); if (!b) return;
-    if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; render(); return; }
+    if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; S.via = null; render(); return; }
     if (b.id === 't-review' || b.id === 't-analysis') { S.finTab = b.id.slice(2); render(); return; }
     if (b.id === 'reset') { if (confirm('要清除所有操作，回到範例資料嗎？')) { localStorage.removeItem(KEY); S = seed(); D = null; render(); toast('已重設範例資料'); } return; }
     if (b.id === 'pick') { const g = $('gallery'); g.hidden = !g.hidden; b.textContent = g.hidden ? '選範例單據' : '收起範例單據'; return; }
@@ -384,6 +476,9 @@
     if (b.dataset.drill) { S.drill = b.dataset.drill; render(); $('drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (b.id === 'undrill') { S.drill = null; render(); return; }
     if (b.id === 'export') { exportCsv(); return; }
+    if (b.dataset.fclear) { S.filters[b.dataset.fclear] = {}; render(); return; }
+    if (b.dataset.notify) { openNotify(S.claims.find(x => x.id === +b.dataset.notify)); return; }
+    if (b.id === 'unlink') { S.via = null; render(); return; }
     const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
     if (b.dataset.ok) { approve(c); render(); }
     else if (b.dataset.no) { backId = id; backBy = ME[S.role]; $('why').value = ''; $('dlg').showModal(); }
@@ -406,9 +501,20 @@
     }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.drill) e.target.click(); });
-  document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#f')) updateForm(); });
+  let qTimer = null;
+  document.addEventListener('input', e => {
+    if (e.target.closest && e.target.closest('#f')) updateForm();
+    const fb = e.target.closest && e.target.closest('.filters');
+    if (fb && e.target.dataset.f === 'q') {
+      fget(fb.dataset.fkey).q = e.target.value; clearTimeout(qTimer);
+      qTimer = setTimeout(() => { const k = fb.dataset.fkey, pos = e.target.selectionStart; render(); const i = document.querySelector(`.filters[data-fkey="${k}"] [data-f=q]`); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250);
+    }
+  });
   document.addEventListener('change', e => {
     if (e.target.id === 'pic' && e.target.files[0]) { useUpload(e.target.files[0]); return; }
+    if (e.target.name === 'nch') { fillNotify(e.target.value); return; }
+    const fb = e.target.closest && e.target.closest('.filters');
+    if (fb && e.target.dataset.f && e.target.dataset.f !== 'q') { fget(fb.dataset.fkey)[e.target.dataset.f] = e.target.value; render(); return; }
     if (!e.target.closest || !e.target.closest('#f')) return;
     if (e.target.id === 'currency') { $('rate').value = SEED.rates[e.target.value] || 1; }
     if (e.target.id === 'project' && e.target.value) { const p = SEED.projects.find(x => x.id === e.target.value); if (p) $('center').value = p.center; }
@@ -426,6 +532,18 @@
     backId = null;
   });
 
+  $('ndlg').addEventListener('close', () => { if ($('ndlg').returnValue === 'ok' && N) sendNotify(); N = null; });
+
+  // 從通知連結開啟：切到該關簽核者的畫面並捲到那張單。正式版這一步會先要求登入。
+  function openFromLink() {
+    const m = location.hash.match(/^#review-(\d+)$/); if (!m) return false;
+    const c = S.claims.find(x => x.id === +m[1]); if (!c) return false;
+    S.role = c.step < 4 && !c.back ? ROLE_OF_STEP[c.step] : c.who === SEED.me.name ? 'emp' : 'fin'; S.finTab = 'review'; S.via = c.id; S.filters = {}; history.replaceState(null, '', location.pathname + location.search);
+    render(); const el = $('claim-' + c.id); if (el) { el.classList.add('focus'); el.scrollIntoView({ block: 'center' }); }
+    return true;
+  }
+  window.addEventListener('hashchange', openFromLink);
+
   S = load() || seed();
-  render();
+  if (!openFromLink()) render();
 })();

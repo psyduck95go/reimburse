@@ -18,11 +18,11 @@ window.SEED = {
 
   // 簽核人、代理人與上一級主管
   approvers: {
-    '台北南京店': { name: '陳店長', proxy: '王副店長', boss: '張處長' },
-    '台中公益店': { name: '林店長', proxy: '黃副店長', boss: '張處長' },
-    '高雄巨蛋店': { name: '蔡店長', proxy: '許副店長', boss: '張處長' },
-    director: { name: '張處長', proxy: '劉副處長', boss: '周營運長' },
-    finance: { name: '黃專員', proxy: '李組長', boss: '吳經理' }
+    '台北南京店': { name: '陳店長', proxy: '王副店長', boss: '張處長', mail: 'store.taipei@example.com' },
+    '台中公益店': { name: '林店長', proxy: '黃副店長', boss: '張處長', mail: 'store.taichung@example.com' },
+    '高雄巨蛋店': { name: '蔡店長', proxy: '許副店長', boss: '張處長', mail: 'store.kaohsiung@example.com' },
+    director: { name: '張處長', proxy: '劉副處長', boss: '周營運長', mail: 'ops.director@example.com' },
+    finance: { name: '黃專員', proxy: '李組長', boss: '吳經理', mail: 'finance.ap@example.com' }
   },
 
   categories: ['門市耗材', '交通', '住宿', '餐費', '交際', '教育訓練', '水電', '其他'],

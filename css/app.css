@@ -111,3 +111,21 @@ input:focus-visible,select:focus-visible,button:focus-visible,[tabindex]:focus-v
 dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);max-width:420px;width:90vw}
 dialog::backdrop{background:#0008}
 dialog label{margin:12px 0 6px}
+
+/* 篩選器 */
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
+.filters label{margin:0;flex:0 1 160px}
+.filters .fq{flex:1 1 200px}
+.filters input,.filters select{min-height:40px;font-size:15px;padding:6px 10px}
+.fcount{white-space:nowrap}
+.link{font:inherit;font-size:14px;border:0;background:none;color:var(--ink);text-decoration:underline;cursor:pointer;min-height:40px;padding:0 4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 通知擬稿 */
+#ndlg{max-width:560px}
+#ndlg textarea{font:inherit;font-size:15px;width:100%;min-height:220px;padding:10px 12px;border:2px solid var(--pl);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
+.chan{display:flex;gap:16px;flex-wrap:wrap;margin:4px 0}
+.chan label{margin:0;display:flex;align-items:center;font-weight:500}
+.hint{font-size:14px;padding:8px 10px;border-radius:8px;background:var(--warnbg);color:var(--warn);margin:8px 0}
+.st .told{display:block;font-weight:400;color:var(--mute)}.sm:disabled{opacity:.55;cursor:default}
+.claim.focus{outline:3px solid var(--y);outline-offset:6px;border-radius:6px}
+.via{font-size:14px;padding:10px 12px;border-radius:10px;background:var(--bg);margin-bottom:12px}
