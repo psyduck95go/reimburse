@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="380" viewBox="0 0 560 380" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#111">
+<rect width="560" height="380" fill="#fffef8" stroke="#cfcfcf"/>
+<text x="28" y="40" font-size="15" font-weight="700" font-family="Consolas,monospace">KL-27384956</text>
+<text x="290" y="40" text-anchor="middle" font-size="22" font-weight="700">統 一 發 票（二聯式）</text>
+<text x="290" y="64" text-anchor="middle" font-size="14">115 年 11、12 月份</text>
+<text x="290" y="86" text-anchor="middle" font-size="13">中華民國 <tspan font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="17" fill="#1d3f8f">115</tspan> 年 <tspan font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="17" fill="#1d3f8f">12</tspan> 月 <tspan font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="17" fill="#1d3f8f">16</tspan> 日</text>
+<text x="530" y="40" text-anchor="end" font-size="12" fill="#555">第二聯 收執聯</text>
+<text x="28" y="112" font-size="13">買受人：<tspan font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="16" fill="#1d3f8f">拓緯（範例）</tspan></text>
+<rect x="28" y="124" width="350" height="160" fill="none" stroke="#333"/>
+<line x1="28" y1="148" x2="378" y2="148" stroke="#333"/>
+<line x1="170" y1="124" x2="170" y2="256" stroke="#333"/><line x1="220" y1="124" x2="220" y2="256" stroke="#333"/><line x1="285" y1="124" x2="285" y2="256" stroke="#333"/>
+<line x1="28" y1="256" x2="378" y2="256" stroke="#333"/>
+<text x="99" y="141" text-anchor="middle" font-size="13">品　名</text><text x="195" y="141" text-anchor="middle" font-size="13">數量</text><text x="252" y="141" text-anchor="middle" font-size="13">單價</text><text x="331" y="141" text-anchor="middle" font-size="13">金　額</text><g font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="16" fill="#1d3f8f"><text x="36" y="172">測試夾具螺絲組</text><text x="212" y="172" text-anchor="end">6</text><text x="278" y="172" text-anchor="end">110</text><text x="370" y="172" text-anchor="end">660</text></g><g font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="16" fill="#1d3f8f"><text x="36" y="198">不鏽鋼墊片</text><text x="212" y="198" text-anchor="end">20</text><text x="278" y="198" text-anchor="end">30</text><text x="370" y="198" text-anchor="end">600</text></g><text x="36" y="276" font-size="14">總　計</text><text x="370" y="276" text-anchor="end" font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="18" fill="#1d3f8f">1,260</text>
+<text x="28" y="306" font-size="12">課稅別：應稅 ✓　　總計新臺幣（中文大寫）：<tspan font-family="'DFKai-SB','KaiTi','BiauKai','Segoe Print',cursive" font-size="15" fill="#1d3f8f">壹仟貳佰陸拾元整</tspan></text>
+<g fill="#c0392b" stroke="#c0392b"><rect x="400" y="140" width="136" height="118" fill="none" stroke-width="2"/>
+<text x="468" y="166" text-anchor="middle" font-size="14" stroke="none">宏昇五金行（範例）</text>
+<text x="468" y="188" text-anchor="middle" font-size="12" stroke="none">統一發票專用章</text>
+<text x="468" y="214" text-anchor="middle" font-size="16" font-family="Consolas,monospace" stroke="none">* 28461739 *</text>
+<text x="468" y="240" text-anchor="middle" font-size="11" stroke="none">新北市三峽區（範例）</text></g>
+<text x="280" y="364" text-anchor="middle" font-size="11" fill="#b3261e">課程範例單據・非真實憑證・SAMPLE ONLY</text>
+<text x="280" y="190" text-anchor="middle" font-size="72" font-weight="800" fill="#b3261e" fill-opacity="0.08" transform="rotate(-24 280 190)">SAMPLE 範例</text>
+</svg>

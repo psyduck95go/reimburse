@@ -1,9 +1,10 @@
 // 單據類型與辨識規則，以及範例單據。
 // 範例單據圖片放在 receipts/ 資料夾，皆為課程示範用的假單據，不是真實憑證。
-// 電子發票會真的辨識圖片上的文字（發票號碼、日期、統編、總計）；其他單據在示範版中，以下方的 fields 代表 AI 辨識結果。
+// 電子發票、二聯式與三聯式統一發票會真的辨識圖片上的文字（發票類型、號碼、日期、統編、總計）；其他單據在示範版中，以下方的 fields 代表 AI 辨識結果。
 window.RECEIPT_TYPES = {
   einv:    { name: '電子發票',                       region: 'TW', vat: true,  cats: ['交通', '餐費', '交際', '樣品與零件', '實驗耗材', '教育訓練', '其他'] },
   tri:     { name: '三聯式統一發票',                 region: 'TW', vat: true,  cats: ['交際', '快遞運費', '樣品與零件', '實驗耗材', '儀器校正', '委外測試', '教育訓練', '其他'] },
+  dup:     { name: '二聯式統一發票（無買方統編）',   region: 'TW', vat: false, dup: true, cats: ['交通', '餐費', '交際', '樣品與零件', '實驗耗材', '其他'] },
   express: { name: '快遞託運收據',                   region: 'TW', vat: true,  cats: ['快遞運費'] },
   ticket:  { name: '研討會或展覽入場券',             region: 'TW', vat: false, cats: ['教育訓練', '其他'] },
   dflight: { name: '國內機票行程單',                 region: 'TW', vat: false, cats: ['交通'] },
@@ -26,6 +27,9 @@ window.RECEIPTS = [
   { id: 'tw-triplicate', file: 'receipts/tw-triplicate.svg', type: 'tri', cat: '儀器校正',
     fields: { date: '2026-12-10', seller: '精密儀器校正中心（範例）', sellerId: '53197531', buyerId: '12345678', no: 'CD87654321', currency: 'TWD', amount: 6300 },
     items: [['示波器年度校正', 1, 4200], ['電源供應器校正', 1, 2100]] },
+  { id: 'tw-duplicate', file: 'receipts/tw-duplicate.svg', type: 'dup', cat: '實驗耗材', ocr: true,
+    fields: { date: '2026-12-16', seller: '宏昇五金行（範例）', sellerId: '28461739', buyerId: '', no: 'KL27384956', currency: 'TWD', amount: 1260, period: '2026-11-12' },
+    items: [['測試夾具螺絲組', 6, 110], ['不鏽鋼墊片', 20, 30]] },
   { id: 'tw-lab', file: 'receipts/tw-lab.svg', type: 'tri', cat: '委外測試', project: 'P04',
     fields: { date: '2026-12-14', seller: '可靠度驗證實驗室（範例）', sellerId: '42086319', buyerId: '12345678', no: 'QA20261214', currency: 'TWD', amount: 38000 },
     items: [['HAST 高加速壽命測試', 1, 26000], ['溫度循環測試', 1, 12000]] },

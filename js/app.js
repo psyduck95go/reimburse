@@ -144,7 +144,7 @@
 
   // ---------- 員工：送單 ----------
   let D = null; // 目前填寫中的單據
-  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', buyerOk: false, no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '' });
+  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', buyerOk: false, no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '', stub: false, period: '', need: [] });
   const needBuyer = () => D && D.region === 'TW' && !!(TYPES[D.type] || {}).vat;
   const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
   function gallery() {
@@ -222,6 +222,7 @@
     const f = $('f'); f.classList.toggle('is-fx', D.region === 'FX');
     $('amt').readOnly = D.region === 'FX';
     $('buyerBox').hidden = !needBuyer();
+    (D.need || []).forEach(id => { const el = $(id); if (el) el.closest('label').classList.toggle('need', !String(el.value).trim()); });
     const ctx = { SEED, TYPES, claims: S.claims.filter(c => c.id !== D.editId) };
     const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
     const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
@@ -235,7 +236,7 @@
   }
   function applyFields(fields, extra) {
     D = Object.assign(blankDraft(), { img: D.img, msg: D.msg, editId: D.editId }, extra);
-    Object.assign(D, { date: fields.date || T, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', buyerOk: false, no: fields.no || '', currency: fields.currency || 'TWD' });
+    Object.assign(D, { stub: !!fields.stub, period: fields.period || '', date: fields.date === '' ? '' : fields.date || T, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', buyerOk: false, no: fields.no || '', currency: fields.currency || 'TWD' });
     const t = TYPES[D.type]; D.region = t.region;
     if (D.region === 'FX') { D.orig = fields.amount; D.rate = SEED.rates[D.currency] || 1; D.amount = Math.round(D.orig * D.rate); D.recognized = fields.amount; }
     else { D.amount = fields.amount; D.recognized = fields.amount; }
@@ -255,19 +256,25 @@
     img.onerror = () => { D.msg = '範例圖片載入失敗，改用範例資料。'; applyFields(s.fields, base); };
     img.src = s.file;
   }
-  // 電子發票：辨識紙上的文字，帶入發票號碼、賣方統編、開立日期與總計
+  // 統一發票（電子發票、二聯式、三聯式）：辨識紙上的文字，判斷類型並帶入發票號碼、賣方統編、開立日期與總計。
+  // 沒辨識到的欄位（常見於手寫的日期與金額）留空並標黃色，請使用者看單據填寫。
   function readInvoice(img, base, fallback) {
     const token = (readInvoice.n = (readInvoice.n || 0) + 1);
-    D.msg = '正在辨識單據上的文字…（第一次需要載入辨識程式，約 5 到 10 秒）'; render();
+    D.msg = '正在辨識單據上的文字…（第一次需要載入中文辨識程式，約 10 到 20 秒）'; render();
     R.ocr(img).then(text => {
       if (token !== readInvoice.n) return;
-      const p = R.parseInvoiceText(text, SEED.company.taxId);
-      if (p) {
-        const got = [`發票號碼 ${p.no}`, p.date && `開立日期 ${p.date}`, p.sellerId && `賣方統編 ${p.sellerId}`, p.amount && `總計 ${nt(p.amount)}`].filter(Boolean).join('・');
-        D.msg = `已辨識單據文字：${got}。店家名稱請自行確認。${p.buyerId ? `單據上看得到公司統編 ${p.buyerId}，仍請勾選確認。` : '沒有辨識到公司統編，請看單據確認。'}`;
-        applyFields(p, { ...base, type: 'einv' });
-      } else if (fallback) { D.msg = '沒有辨識出發票號碼，改用範例資料。'; applyFields(fallback, base); }
-      else { D.msg = '沒有辨識出電子發票的發票號碼。示範版只會真的辨識電子發票，其他單據請手動輸入，或改選範例單據。'; Object.assign(D, { type: 'other' }); render(); }
+      const p = R.parseInvoiceText(text, SEED.company.taxId), kind = p && (p.kind || (p.no ? 'einv' : ''));
+      if (kind) {
+        const t = TYPES[kind], lab = { no: ['發票號碼', 'no'], date: ['開立日期', 'date'], sellerId: ['賣方統編', 'sellerId'], amount: ['總計', 'amt'] };
+        const got = Object.keys(lab).filter(k => p[k]).map(k => `${lab[k][0]} ${k === 'amount' ? nt(p[k]) : p[k]}`);
+        const miss = Object.keys(lab).filter(k => !p[k]);
+        D.msg = `辨識為「${t.name}」。${got.length ? `已帶入：${got.join('・')}。` : ''}`
+          + (miss.length ? `沒有辨識到${miss.map(k => lab[k][0]).join('、')}${kind === 'einv' ? '' : '（手寫字不一定辨識得到）'}，請看單據填入標黃色的欄位。` : '')
+          + '店家名稱請自行輸入。' + (p.stub ? '注意：這張看起來是第一聯存根聯，報銷要附第二聯收執聯。' : '')
+          + (t.vat ? (p.buyerId ? `單據上看得到公司統編 ${p.buyerId}，仍請勾選確認。` : '沒有辨識到公司統編，請看單據確認。') : '');
+        applyFields(p, { ...base, type: kind, need: ['seller', ...miss.map(k => lab[k][1])] });
+      } else if (fallback) { D.msg = '沒有辨識出發票資訊，改用範例資料。'; applyFields(fallback, base); }
+      else { D.msg = '沒有辨識出統一發票的資訊。示範版會真的辨識電子發票、二聯式與三聯式統一發票，其他單據請手動輸入，或改選範例單據。'; Object.assign(D, { type: 'other' }); render(); }
     }).catch(() => {
       if (token !== readInvoice.n) return;
       if (fallback) { D.msg = '這個環境無法執行文字辨識（例如直接開啟本機檔案或離線），改用範例資料。放到網站上（例如 GitHub Pages）就會真的辨識。'; applyFields(fallback, base); }
@@ -285,6 +292,7 @@
   }  function submit() {
     readForm(); updateForm();
     if (!D.amount) { toast('請先輸入金額'); $('amt').focus(); return; }
+    if (!D.date) { toast('請填寫單據日期'); $('date').focus(); return; }
     if (needBuyer() && !D.buyerOk) { toast('請勾選確認單據上的買方統編是公司統編'); $('buyerOk').focus(); return; }
     if (D.over && !D.reason.trim()) { toast('超過上限，請填寫原因'); $('reason').focus(); return; }
     const keepImg = D.img && (!D.img.startsWith('data:') || D.img.length < 400000) ? D.img : undefined;

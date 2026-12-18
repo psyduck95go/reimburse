@@ -157,3 +157,7 @@ dialog label{margin:12px 0 6px}
 .sline{font-size:14px;margin:6px 0 0}
 .sline.warn{color:var(--warn);font-weight:700}.sline.bad{color:var(--bad);font-weight:700}.sline.done{color:var(--mute)}
 @media (max-width:420px){.dot{width:48px;font-size:11px}}
+
+/* 辨識不到、需要手動填寫的欄位 */
+.fields label.need{color:var(--warn)}
+.fields label.need input{background:var(--warnbg);border-color:#e0a800}

@@ -1,4 +1,4 @@
-// 規則引擎：日期與工作天、撥款日、電子發票 QR 解讀、單據檢查、預算警示。
+// 規則引擎：日期與工作天、撥款日、統一發票文字辨識、單據檢查、預算警示。
 // 不碰畫面，方便之後搬到後端。
 (function () {
   const R = {};
@@ -26,20 +26,28 @@
     return null;
   };
 
-  // 電子發票證明聯的文字辨識：只讀紙上印出來的文字，不掃 QR Code。
-  // 從辨識出的文字找出發票號碼（兩碼英文＋8 碼數字）、開立日期、統編（8 碼數字）與總計。
+  // 統一發票的文字辨識：只讀紙上的文字，不掃 QR Code。適用電子發票證明聯、二聯式與三聯式統一發票。
+  // 從辨識出的文字判斷發票類型，找出發票號碼（兩碼英文＋8 碼數字）、開立日期、期別、統編（8 碼數字）與總計。
+  // 手寫的二聯式、三聯式發票，手寫欄位（日期、品名、金額）不一定辨識得到，找不到的欄位留空讓使用者填。
   R.parseInvoiceText = (text, taxId) => {
-    const s = (text || '').replace(/[|｜]/g, ' ');
-    const no = /\b([A-Z]{2})\s*[-–—]?\s*(\d{8})\b/.exec(s);
-    if (!no) return null;
-    let date = '';
-    const d1 = /(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s), d2 = /\b(1\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(s);
+    // 常見誤讀：手寫或細體的 1 被讀成 ]、l、I，年份 2026 被讀成 2926
+    const s = (text || '').replace(/[|｜]/g, ' ').replace(/[\][lI!](?=\s*,\s*\d{3})/g, '1'), q = s.replace(/\s+/g, '');  // q：去掉空白，用來比對中文關鍵字
+    const kind = /二[聯購聊縣]?式|二聯/.test(q) ? 'dup' : /三[聯購聊縣]?式|三聯/.test(q) ? 'tri' : /電子發票|證明聯/.test(q) ? 'einv' : '';
+    const no = /\b([A-Z]{2})\s*[-–—]?\s*(\d{8})(?!\d)/.exec(s);
     const pad = n => String(n).padStart(2, '0');
-    if (d1) date = `${d1[1]}-${pad(d1[2])}-${pad(d1[3])}`; else if (d2) date = `${+d2[1] + 1911}-${pad(d2[2])}-${pad(d2[3])}`;
-    const ids = (s.replace(no[0], ' ').match(/\b\d{8}\b/g) || []).filter((v, i, a) => a.indexOf(v) === i);
-    const sellerId = ids.find(v => v !== taxId) || '', buyerId = ids.includes(taxId) ? taxId : '';
-    const tot = /(?:NT\S?|總計|合計)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)/i.exec(s);
-    return { no: no[1] + no[2], date, sellerId, buyerId, amount: tot ? +tot[1].replace(/,/g, '') : '', currency: 'TWD' };
+    let date = '';
+    const d1 = /(2\d{3})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s), d2 = /(?:^|\D)(1\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/.exec(s), d3 = /(1\d{2})年(\d{1,2})月(\d{1,2})日/.exec(q);
+    if (d1) date = `20${d1[1].slice(2)}-${pad(d1[2])}-${pad(d1[3])}`;
+    else if (d2 || d3) { const d = d2 || d3; date = `${+d[1] + 1911}-${pad(d[2])}-${pad(d[3])}`; }
+    const per = /(1\d{2})年(\d{1,2})[、,，\-~～至](\d{1,2})月/.exec(q);  // 期別，例如「115 年 11、12 月份」
+    const period = per ? `${+per[1] + 1911}-${pad(per[2])}-${pad(per[3])}` : '';
+    const rest = no ? s.replace(no[0], ' ') : s;
+    const ids = (rest.match(/(?<!\d)\d{8}(?!\d)/g) || []).filter((v, i, a) => a.indexOf(v) === i);
+    const star = /[*＊]\s*(\d{8})\s*[*＊]/.exec(rest);  // 統一發票專用章上的統編，通常印成「* 12345678 *」
+    const sellerId = (star && star[1] !== taxId ? star[1] : '') || ids.find(v => v !== taxId) || '', buyerId = ids.includes(taxId) ? taxId : '';
+    const tot = /(?:總計|合計|總額)\D{0,8}?(\d{1,3}(?:,\d{3})+|\d+)/.exec(q) || /NT\S?\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)/i.exec(s);
+    if (!kind && !no && !sellerId) return null;
+    return { kind, no: no ? no[1] + no[2] : '', date, period, sellerId, buyerId, amount: tot ? +tot[1].replace(/,/g, '') : '', stub: /存根|根聯|第一聯/.test(q), currency: 'TWD' };
   };
 
   // 文字辨識（OCR）：用 Tesseract.js 在瀏覽器內辨識，圖片不會送到任何伺服器。程式庫第一次使用時才從 CDN 載入。
@@ -49,14 +57,20 @@
     if (window.Tesseract) return ok();
     const sc = document.createElement('script'); sc.src = TESS; sc.onload = ok; sc.onerror = () => { tessLoad = null; no(new Error('load')); }; document.head.appendChild(sc);
   }));
+  // 辨識兩次再合併：一次轉成黑白（印章上的統編較準），一次用原圖（較能讀到「存根聯」等淺色字）。
   R.ocr = async img => {
     await loadTess();
-    const k = Math.min(3, 2000 / Math.max(img.naturalWidth || img.width, 1));
-    const cv = document.createElement('canvas'); cv.width = Math.round((img.naturalWidth || img.width) * k); cv.height = Math.round((img.naturalHeight || img.height) * k);
-    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
-    g.getImageData(0, 0, 1, 1); // 本機檔案開啟時圖片無法讀取，這裡會丟出錯誤，交給呼叫端改用範例資料
-    const w = await window.Tesseract.createWorker('eng');
-    try { return (await w.recognize(cv)).data.text; } finally { w.terminate(); }
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height, k = Math.min(3, 2400 / Math.max(w0, 1));
+    const draw = bw => {
+      const cv = document.createElement('canvas'); cv.width = Math.round(w0 * k); cv.height = Math.round(h0 * k);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      const d = g.getImageData(0, 0, cv.width, cv.height); // 本機檔案開啟時圖片無法讀取，這裡會丟出錯誤，交給呼叫端改用範例資料
+      if (bw) { const a = d.data; for (let i = 0; i < a.length; i += 4) { const v = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2] < 170 ? 0 : 255; a[i] = a[i + 1] = a[i + 2] = v; } g.putImageData(d, 0, 0); }
+      return cv;
+    };
+    const bw = draw(true), plain = draw(false);
+    const w = await window.Tesseract.createWorker('chi_tra+eng');
+    try { return (await w.recognize(bw)).data.text + '\n' + (await w.recognize(plain)).data.text; } finally { w.terminate(); }
   };
   const nt = n => 'NT$' + Math.round(n).toLocaleString('en-US');
   R.nt = nt;
@@ -79,6 +93,16 @@
       if (age > SEED.rules.receiptMaxDays) warn(`單據日期是 ${age} 天前，超過 ${SEED.rules.receiptMaxDays} 天，請附上延遲說明`);
       else if (age < 0) warn('單據日期在今天之後，請確認日期');
       else ok('單據日期在期限內');
+    }
+    if (t.dup) {
+      ok('二聯式發票可以報帳，但不能扣抵進項稅額（要扣抵時，請店家改開三聯式並打公司統編）');
+      f.sellerId ? ok(`賣方統編 ${f.sellerId}（統一發票專用章）`) : warn('請確認有蓋店家的「統一發票專用章」，並填入章上的賣方統編');
+      if (!no) warn('請填寫發票號碼（左上角兩碼英文加 8 碼數字），系統才能檢查是否重複報銷');
+    }
+    if (f.stub) warn('這張看起來是第一聯「存根聯」（店家留存）。報銷請附第二聯「收執聯」');
+    if (f.period && f.date) {
+      const [y, m1, m2] = f.period.split('-'), [dy, dm] = f.date.split('-');
+      if (dy !== y || (dm !== m1 && dm !== m2)) warn(`開立日期不在發票印的期別（${+y - 1911} 年 ${+m1}、${+m2} 月）內，請確認日期`);
     }
     if (t.hand) warn('手開收據沒有賣方統編與店章，只能列為一般收據，請店家補蓋店章');
     if (f.type === 'agency') ok('代收轉付收據可報帳，但不能扣抵進項稅額');
