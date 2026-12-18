@@ -776,7 +776,7 @@
   const backText = () => { const s = $('whySel').value, w = $('why').value.trim(); return s === '其他' ? (w || '請補充說明') : s + (w ? '：' + w : ''); };
   document.addEventListener('click', e => {
     const b = e.target.closest('button,[data-drill]'); if (!b) return;
-    if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; S.via = null; render(); return; }
+    if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.tabs = S.tabs || {}; S.tabs[S.role] = 'home'; S.focus = null; S.drill = null; S.via = null; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.tab) { goTab(b.dataset.tab); window.scrollTo(0, 0); return; }
     if (b.dataset.goto) { const [tb, id] = b.dataset.goto.split(':'); goTab(tb, +id); return; }
     if (b.dataset.themeSet) { setTheme(b.dataset.themeSet); return; }
@@ -887,6 +887,6 @@
   }
   window.addEventListener('hashchange', openFromLink);
 
-  S = load() || seed();
+  S = load() || seed(); S.tabs = {}; // 開啟網站或切換角色時，一律先看到總覽
   if (!openFromLink()) render();
 })();
