@@ -185,3 +185,15 @@ dialog label{margin:12px 0 6px}
 
 .ppurpose{white-space:pre-line}
 #ppurpose{font:inherit;line-height:1.7}
+
+/* 專案詳情彈出視窗 */
+#pdlg{max-width:580px}
+#pdlg h2{font-size:19px;margin:0 0 4px}
+.pdl{margin:14px 0 0;display:grid;gap:10px}
+.pdrow{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;font-size:15px}
+.pdrow dt{color:var(--mute)}.pdrow dd{margin:0}
+.pdh{margin:4px 0 12px;padding-left:22px;font-size:14px}
+.pacts{margin-top:10px;align-items:center}
+button:disabled{opacity:.45;cursor:not-allowed}
+.plink{background:none;border:0;padding:6px 2px;min-height:0;font:inherit;font-size:14px;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.plink:hover{color:var(--mute)}

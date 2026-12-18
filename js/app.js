@@ -12,7 +12,7 @@
   const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
   const ORIG_PROJECTS = JSON.parse(JSON.stringify(SEED.projects));
-  const KEY = 'reimburse-demo-v6';
+  const KEY = 'reimburse-demo-v7';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const nt = R.nt, md = R.md;
@@ -456,15 +456,27 @@
     if (p.status === 'pending') note = `<p class="pnote warn">已等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p>`;
     if (p.status === 'back') note = `<p class="pnote bad">退回原因：${esc(p.back)}</p>`;
     if (p.status === 'approved' && p.closeBack) note = `<p class="pnote bad">結案申請被退回：${esc(p.closeBack)}</p>`;
-    if (p.status === 'closing') note = `<p class="pnote warn">已申請結案（${overText(used, p)}），等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p><p class="pnote">結案說明：${esc(p.summary || '')}${p.over ? `<br>超支原因：${esc(p.over)}` : ''}</p>`;
-    if (S.pclose === p.id) note += closeForm(p, used);
-    if (p.status === 'closed') note = (p.summary ? `<p class="pnote">成果：${esc(p.summary)}</p>` : '') + `<p class="pnote">${md(p.closed)} 結案・${used <= p.budget ? `結餘 ${nt(p.budget - used)} 歸回部門預算` : `<em>超支 ${nt(used - p.budget)}</em>${p.over ? `：${esc(p.over)}` : ''}`}</p>`;
+    if (p.status === 'closing') note = `<p class="pnote warn">已申請結案（${overText(used, p)}），等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p>`;
+    if (p.status === 'closed') note = `<p class="pnote">${md(p.closed)} 結案・${used <= p.budget ? `結餘 ${nt(p.budget - used)} 歸回部門預算` : `<em>超支 ${nt(used - p.budget)}</em>`}</p>`;
     return `<div class="proj" id="proj-${p.id}"><div class="pmain">
       <p class="ptitle"><span class="pchip ${k}">${st}</span><b>${esc(p.name)}</b></p>
       <p class="meta small">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</p>
-      <p class="small ppurpose">${esc(p.purpose || '')}</p>${p.file ? `<p class="small">附件：${p.file.data ? `<a href="${esc(p.file.data)}" download="${esc(p.file.name)}">${esc(p.file.name)}</a>` : `${esc(p.file.name)}<span class="meta">（示範版只保存檔名）</span>`}</p>` : ''}${note}${acts || ''}
-      <details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>${fig}</div>`;
+      ${note}<div class="acts pacts">${acts || ''}<button class="plink" data-pinfo="${p.id}">查看詳情 ›</button></div>${S.pclose === p.id ? closeForm(p, used) : ''}</div>${fig}</div>`;
   }
+  // 專案詳情（彈出視窗）：說明、附件、結案或退回說明、歷程，卡片上只留需要立刻判斷的資訊
+  function projDetail(p) {
+    const [st, k] = PST[p.status], used = projUsed(p), live = p.status === 'approved' || p.status === 'closing' || p.status === 'closed';
+    const row = (l, v) => v ? `<div class="pdrow"><dt>${l}</dt><dd>${v}</dd></div>` : '';
+    return `<h2 id="pdtitle"><span class="pchip ${k}">${st}</span>${esc(p.name)}</h2>
+      <p class="meta small">${p.id}・${esc(p.center)}・走期 ${esc(p.start)} 到 ${esc(p.end)}・提出人 ${esc(p.by)}</p>
+      <dl class="pdl">${row('預算', nt(p.budget))}${live ? row('已用', `${nt(used)}（${Math.round(used / p.budget * 100)}%）・${overText(used, p)}`) : ''}
+      ${row('專案說明', `<span class="ppurpose">${esc(p.purpose || '')}</span>`)}
+      ${row('附件', p.file ? (p.file.data ? `<a href="${esc(p.file.data)}" download="${esc(p.file.name)}">${esc(p.file.name)}</a>` : `${esc(p.file.name)}<span class="meta">（示範版只保存檔名）</span>`) : '')}
+      ${row('退回原因', p.status === 'back' ? esc(p.back) : p.closeBack ? '結案申請：' + esc(p.closeBack) : '')}
+      ${row('結案說明', esc(p.summary || ''))}${row('超支原因', esc(p.over || ''))}</dl>
+      <p class="lbl">歷程</p><ol class="pdh">${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol>`;
+  }
+  const projEnded = p => p.end < T.slice(0, 7);  // 走期最後一個月過完才算結束
   const PGROUPS = [['back', '需要修改'], ['pending', '等待財務審核'], ['approved', '進行中'], ['closing', '等待財務結案'], ['closed', '已結案']];
   // 申請結案的表單：結案說明必填；超支時另外要填超支原因
   function closeForm(p, used) {
@@ -520,16 +532,16 @@
       <div class="acts" style="margin-top:12px"><button class="go" type="submit">送財務審核</button>${P.id ? '<button class="sm" type="button" id="pcancel">取消修改</button>' : ''}</div></form></section>
       <section class="card"><h2>本部門的專案（${mine.length}）</h2>
       <p class="pcount">${PGROUPS.map(([s, l]) => `<span class="pchip ${PST[s][1]}">${l} ${mine.filter(p => p.status === s).length}</span>`).join('')}</p>
-      ${PGROUPS.map(([s, l]) => { const g = mine.filter(p => p.status === s); return g.length ? `<h3 class="pgh">${l}（${g.length}）</h3><div class="plist">${g.map(p => projCard(p, s === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : s === 'approved' && S.pclose !== p.id ? `<div class="acts"><button class="sm" data-pclose="${p.id}">申請結案</button></div>` : '')).join('')}</div>` : ''; }).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
+      ${PGROUPS.map(([s, l]) => { const g = mine.filter(p => p.status === s); return g.length ? `<h3 class="pgh">${l}（${g.length}）</h3><div class="plist">${g.map(p => projCard(p, s === 'back' ? `<button class="sm yes" data-pedit="${p.id}">修改後重送</button>` : s === 'approved' && S.pclose !== p.id ? (projEnded(p) ? `<button class="sm yes" data-pclose="${p.id}">申請結案</button>` : `<button class="sm" disabled>申請結案</button><span class="meta small">走期到 ${esc(p.end)}，結束後才能申請</span>`) : '')).join('')}</div>` : ''; }).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
   }
   function projReview() {
     const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
     const closing = S.projects.filter(p => p.status === 'closing').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
     const done = S.projects.filter(p => p.status !== 'pending' && p.status !== 'closing').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
     return `<section class="card"><h2>待審核的核銷專案（${all.length}）</h2><p class="meta">部門主管提出的專案與預算。這裡只審專案本身；專案底下的報銷單，仍在「待審核」分頁逐筆審。</p>
-      ${all.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pok="${p.id}">核准專案</button><button class="sm" data-pno="${p.id}">退回修改</button></div>`)).join('') || '<p class="empty">沒有待審核的專案。</p>'}</section>
+      ${all.map(p => projCard(p, `<button class="sm yes" data-pok="${p.id}">核准專案</button><button class="sm" data-pno="${p.id}">退回修改</button>`)).join('') || '<p class="empty">沒有待審核的專案。</p>'}</section>
       <section class="card"><h2>待結案的專案（${closing.length}）</h2><p class="meta">部門主管申請結案。核准後，專案的實際花費就此固定，員工不能再把費用歸屬到這個專案。</p>
-      ${closing.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pcok="${p.id}">核准結案</button><button class="sm" data-pcno="${p.id}">退回結案申請</button></div>`)).join('') || '<p class="empty">沒有待結案的專案。</p>'}</section>
+      ${closing.map(p => projCard(p, `<button class="sm yes" data-pcok="${p.id}">核准結案</button><button class="sm" data-pcno="${p.id}">退回結案申請</button>`)).join('') || '<p class="empty">沒有待結案的專案。</p>'}</section>
       <section class="card"><h2>已處理的專案（${done.length}）</h2>${done.map(p => projCard(p)).join('')}</section>`;
   }
   function saveProject() {
@@ -721,9 +733,11 @@
     if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: toTemplate(p.purpose), file: p.file }; pfile = null; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.pclose) {
       const p = S.projects.find(x => x.id === b.dataset.pclose), open = projOpen(p);
+      if (!projEnded(p)) { toast(`走期到 ${p.end}，結束後才能申請結案`); return; }
       if (open.length) { toast(`還有 ${open.length} 張歸屬這個專案的報銷單在簽核中或待補件，簽完再申請結案`); return; }
       S.pclose = p.id; render(); $('psum').focus(); return;
     }
+    if (b.dataset.pinfo) { $('pdbody').innerHTML = projDetail(S.projects.find(x => x.id === b.dataset.pinfo)); $('pdlg').showModal(); return; }
     if (b.dataset.pcx) { S.pclose = null; render(); return; }
     if (b.dataset.pcok) {
       const p = S.projects.find(x => x.id === b.dataset.pcok), used = projUsed(p);
