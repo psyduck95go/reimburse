@@ -2,16 +2,16 @@
 (function () {
   const SEED = window.SEED, TYPES = window.RECEIPT_TYPES, SAMPLES = window.RECEIPTS, R = window.RULES;
   const T = SEED.today, H = SEED.holidays, A = SEED.approvers, RU = SEED.rules;
-  const STEPS = ['送出', '店長核', '處長核', '財務審', '已撥款'];
+  const STEPS = ['送出', '主管核', '副總核', '財務審', '已撥款'];
   const ROLES = [
     { k: 'emp', n: '員工', who: `${SEED.me.name}（${SEED.me.title}・${SEED.me.store}）` },
-    { k: 'store', n: '店長', who: '陳店長（台北南京店）' },
-    { k: 'dir', n: '處長', who: '營運處 張處長' },
-    { k: 'fin', n: '財務', who: '財務部 黃專員' }
+    { k: 'store', n: '部門主管', who: `${SEED.me.store} ${SEED.approvers[SEED.me.store].name}` },
+    { k: 'dir', n: '副總', who: SEED.approvers.director.name },
+    { k: 'fin', n: '財務', who: `財務部 ${SEED.approvers.finance.name}` }
   ];
-  const ME = { emp: SEED.me.name, store: '陳店長', dir: '張處長', fin: '黃專員' };
+  const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
-  const KEY = 'reimburse-demo-v2';
+  const KEY = 'reimburse-demo-v3';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const nt = R.nt, md = R.md;
@@ -30,8 +30,8 @@
       test: (c, v) => v === 'going' ? c.step < 4 && !c.back : v === 'back' ? !!c.back : v === 'ready' ? c.step === 4 && !c.paid : !!c.paid },
     cat: { label: '類別', opts: () => SEED.categories.map(c => [c, c]), test: (c, v) => c.cat === v },
     wait: { label: '等待', opts: [['1', '等待 1 天以上'], ['3', '等待 3 天以上'], ['5', '等待 5 天以上']], test: (c, v) => c.step < 4 && !c.back && wait(c) >= +v },
-    store: { label: '門市', opts: () => Object.keys(A).filter(k => SEED.budgets[k]).map(s => [s, s]), test: (c, v) => c.store === v },
-    stage: { label: '卡在', opts: [['1', '店長核'], ['2', '處長核'], ['3', '財務審']], test: (c, v) => c.step === +v },
+    store: { label: '部門', opts: () => Object.keys(A).filter(k => SEED.budgets[k]).map(s => [s, s]), test: (c, v) => c.store === v },
+    stage: { label: '卡在', opts: [['1', '主管核'], ['2', '副總核'], ['3', '財務審']], test: (c, v) => c.step === +v },
     center: { label: '成本中心', opts: () => CENTERS.map(c => [c, c]), test: (c, v) => c.center === v }
   };
   function applyF(key, list, defs) {
@@ -68,7 +68,7 @@
   const needsDir = c => c.amt > RU.directorLimit;
   const path = c => [1, ...(needsDir(c) ? [2] : []), 3];
   function approver(c, step = c.step) {
-    if (step === 1) return A[c.store] || A['台北南京店'];
+    if (step === 1) return A[c.store] || A[SEED.me.store];
     return step === 2 ? A.director : A.finance;
   }
   const isNote = e => e[2].startsWith('以') && e[2].includes('通知');
@@ -186,7 +186,7 @@
 
       <div class="lbl">5. 送出前檢查</div>
       <div id="checks"></div>
-      <label id="reasonBox" hidden>超出上限的原因（必填）<input id="reason" value="${esc(D.reason)}" placeholder="例如：門市冷氣故障，緊急維修"></label>
+      <label id="reasonBox" hidden>超出上限的原因（必填）<input id="reason" value="${esc(D.reason)}" placeholder="例如：客戶產線停機，需緊急寄送替換樣品"></label>
       <div class="acts" style="margin-top:16px"><button class="go" type="submit">送出</button><button class="sm" type="button" id="clear">清除</button></div>
     </form></section>`;
   }
@@ -272,7 +272,7 @@
     };
     S.claims.push(c);
     const ap = approver(c);
-    say(`${c.who} 送出 ${c.cat} ${nt(c.amt)}，已通知 ${ap.name}` + (needsDir(c) ? `（超過 ${nt(RU.directorLimit)}，之後會再送處長）` : '') + (c.warns ? `，附帶 ${c.warns} 項提醒` : ''));
+    say(`${c.who} 送出 ${c.cat} ${nt(c.amt)}，已通知 ${ap.name}` + (needsDir(c) ? `（超過 ${nt(RU.directorLimit)}，之後會再送副總）` : '') + (c.warns ? `，附帶 ${c.warns} 項提醒` : ''));
     D = null; goTab('list', c.id);
   }
 
@@ -291,14 +291,14 @@
     return `<section class="card"><h2>本月個人額度</h2><div class="big">${nt(Math.max(0, q - used))}</div><p class="meta">還可以報，額度 ${nt(q)}／月；歸屬專案的費用不佔個人額度</p><div class="bar"><i class="${p > 90 ? 'hot' : ''}" style="width:${p}%"></i></div><p class="meta">已用 ${nt(used)}</p></section>
     <section class="card"><h2>還沒入帳的錢</h2><div class="big">${nt(going.reduce((a, c) => a + c.amt, 0))}</div><p class="meta">${going.length} 張單進行中，下一個撥款日 ${md(R.nextBatch(T, RU.batchDays, H))}</p></section>`;
   }
-  const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === '台北南京店' : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
+  const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === SEED.me.store : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
   function queue(r, title) {
     const all = pend(r), defs = r === 'store' ? ['wait', 'cat'] : r === 'dir' ? ['store', 'wait'] : ['center', 'cat', 'wait'], q = applyF('q-' + r, all, defs);
     return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">等最久的排在最前面。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
   }
   function storeSide() {
-    const st = '台北南京店', s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
-    return `<section class="card"><h2>本店本月花費</h2><div class="big">${nt(s.total)}</div><p class="meta">預算 ${nt(b)}・其中簽核中 ${nt(s.pending)}</p><div class="bar"><i class="${p > 90 ? 'hot' : ''}" style="width:${p}%"></i></div></section>`;
+    const st = SEED.me.store, s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
+    return `<section class="card"><h2>本部門本月花費</h2><div class="big">${nt(s.total)}</div><p class="meta">預算 ${nt(b)}・其中簽核中 ${nt(s.pending)}</p><div class="bar"><i class="${p > 90 ? 'hot' : ''}" style="width:${p}%"></i></div></section>`;
   }
   function kpis(items) { return `<div class="kpi">${items.map(([v, l, hot]) => `<div class="tile${hot ? ' hot' : ''}"><div class="big">${v}</div><p class="meta">${l}</p></div>`).join('')}</div>`; }
   function dirOverview() {
@@ -310,7 +310,7 @@
     const tdefs = ['stage', 'store', 'wait'], fl = applyF('dirtop', going, tdefs), top = fl.slice().sort((a, b) => wait(b) - wait(a));
     return `<section class="card"><h2>簽核追蹤</h2>${kpis([[going.length, '簽核中'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0], [avg, '平均處理天數（送出到撥款）'], [nt(paidMon), '本月已撥款']])}
       <h3>全公司進行中的單（等最久的在前）</h3>${filterBar('dirtop', tdefs, going.length, fl.length)}${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
-      <p class="meta">系統會自動提醒；這裡的按鈕是處長想再親自提醒一次時用。</p></section>`;
+      <p class="meta">系統會自動提醒；這裡的按鈕是副總想再親自提醒一次時用。</p></section>`;
   }
   function dirSide() {
     const ctx = { SEED, claims: S.claims };
@@ -389,7 +389,7 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `預算分析_${T}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('已下載分析表');
   }
-  const LOG_KEY = { emp: [SEED.me.name], store: [ME.store, '台北南京店'], dir: [ME.dir], fin: [ME.fin, '撥款'] };
+  const LOG_KEY = { emp: [SEED.me.name], store: [ME.store, SEED.me.store], dir: [ME.dir], fin: [ME.fin, '撥款'] };
   function logPage(r) {
     const all = S.log, f = fget('log-' + r), mineOnly = f.all !== '1';
     const list = all.filter(t => (!mineOnly || LOG_KEY[r].some(k => t.includes(k))) && (!f.q || t.includes(f.q)));
@@ -400,7 +400,7 @@
   }
 
   // ---------- 總覽頁 ----------
-  const DEPT = { 1: c => `${c.store}`, 2: () => '營運處', 3: () => '財務部' };
+  const DEPT = { 1: c => `${c.store}`, 2: () => '副總室', 3: () => '財務部' };
   function whereNow(c) {
     if (c.back) return { t: '已退回', s: `等${c.who === SEED.me.name ? '你' : ' ' + c.who + ' '}補件`, k: 'bad' };
     if (c.paid) { const b = S.batches.find(x => x.id === c.paid); return { t: '已撥款', s: b ? md(b.date) + ' 入帳' : '', k: '' }; }
@@ -444,12 +444,12 @@
       ['log', '通知紀錄', () => logPage('emp'), null]];
     if (r === 'store') return [
       ['home', '總覽', () => approverHome('store'), storeSide],
-      ['queue', '待我簽核', () => queue('store', '待店長核准'), null, pend('store').length],
+      ['queue', '待我簽核', () => queue('store', '待部門主管核准'), null, pend('store').length],
       ['log', '通知紀錄', () => logPage('store'), null]];
     if (r === 'dir') return [
       ['home', '總覽', () => approverHome('dir'), dirSide],
       ['track', '簽核追蹤', dirOverview, null],
-      ['queue', '待我簽核', () => queue('dir', `待處長核准（超過 ${nt(RU.directorLimit)} 的單）`), null, pend('dir').length],
+      ['queue', '待我簽核', () => queue('dir', `待副總核准（超過 ${nt(RU.directorLimit)} 的單）`), null, pend('dir').length],
       ['log', '通知紀錄', () => logPage('dir'), null]];
     return [
       ['home', '總覽', () => approverHome('fin'), finSide],
@@ -557,7 +557,7 @@
       const stepName = STEPS[c.step]; delete c.back; c.h.push([T, c.who, `補件後重送，直接回到「${stepName}」`]);
       say(`${c.who} 補件重送 ${c.cat} ${nt(c.amt)}，直接回到「${stepName}」，已通知 ${approver(c).name}`); render();
     }
-    else if (b.dataset.nudge) { const ap = approver(c); say(`張處長 提醒 ${ap.name}：請處理 ${c.who} 的${c.cat} ${nt(c.amt)}（已等待 ${wait(c)} 個工作天）`); render(); }
+    else if (b.dataset.nudge) { const ap = approver(c); say(`${ME.dir} 提醒 ${ap.name}：請處理 ${c.who} 的${c.cat} ${nt(c.amt)}（已等待 ${wait(c)} 個工作天）`); render(); }
     else if (b.id === 'pay') {
       const r = S.claims.filter(c => c.step === 4 && !c.paid); if (!r.length) return;
       const mon = R.monthOf(T), n = S.batches.filter(x => R.monthOf(x.date) === mon).length + 1;
@@ -567,7 +567,7 @@
     }
     else if (b.id === 'csv') {
       const r = S.claims.filter(c => c.step === 4 && !c.paid);
-      const t = ['姓名\t門市\t成本中心\t專案\t類別\t單據日期\t金額', ...r.map(c => [c.who, c.store, c.center, c.project || '', c.cat, c.date, c.amt].join('\t'))].join('\n');
+      const t = ['姓名\t部門\t成本中心\t專案\t類別\t單據日期\t金額', ...r.map(c => [c.who, c.store, c.center, c.project || '', c.cat, c.date, c.amt].join('\t'))].join('\n');
       navigator.clipboard?.writeText(t).then(() => toast('已複製，可直接貼到 Excel'), () => toast('這個瀏覽器不允許複製'));
     }
   });

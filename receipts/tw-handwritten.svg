@@ -6,7 +6,7 @@
 <text x="40" y="126" font-size="12" fill="#444">店章：（未蓋）</text>
 <text x="40" y="146" font-size="12" fill="#444">日期 2026-10-05</text>
 
-<line x1="40" y1="180" x2="340" y2="180" stroke="#222"/><text x="40" y="204" font-size="13" font-family="'Segoe Print','Comic Sans MS','DFKai-SB','KaiTi',cursive">便當</text><text x="340" y="204" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">20 × 80</text><line x1="40" y1="220" x2="340" y2="220" stroke="#222"/>
+<line x1="40" y1="180" x2="340" y2="180" stroke="#222"/><text x="40" y="204" font-size="13" font-family="'Segoe Print','Comic Sans MS','DFKai-SB','KaiTi',cursive">產線加班便當</text><text x="340" y="204" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">20 × 80</text><line x1="40" y1="220" x2="340" y2="220" stroke="#222"/>
 <text x="40" y="246" font-size="16" font-weight="700">合計</text>
 <text x="340" y="246" text-anchor="end" font-size="18" font-weight="700" font-family="'Consolas','Courier New',monospace">TWD 1,600</text><text x="40" y="276" font-size="13" font-family="'Segoe Print','Comic Sans MS','DFKai-SB','KaiTi',cursive">經手人：老闆娘　（無統一編號）</text>
 <text x="190" y="328" text-anchor="middle" font-size="11" fill="#b3261e">課程範例單據・非真實憑證・SAMPLE ONLY</text>

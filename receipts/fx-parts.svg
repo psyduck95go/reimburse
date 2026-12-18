@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="392" viewBox="0 0 380 392" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#111">
+<rect width="380" height="392" fill="#ffffff" stroke="#cfcfcf"/>
+<text x="190" y="44" text-anchor="middle" font-size="22" font-weight="700" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">ORDER INVOICE</text>
+<text x="190" y="70" text-anchor="middle" font-size="12" fill="#555">Online electronic components store (sample)</text>
+<text x="40" y="104" font-size="14" font-weight="700">Global Parts Online (Sample)</text>
+<text x="40" y="126" font-size="12" fill="#444">Order ORD-88239902</text>
+<text x="40" y="146" font-size="12" fill="#444">Date 2026-12-12</text>
+
+<line x1="40" y1="180" x2="340" y2="180" stroke="#222"/><text x="40" y="204" font-size="13" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">Reed relay eval kit</text><text x="340" y="204" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">2 × 180.00</text><text x="40" y="228" font-size="13" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">RF SMA adapter</text><text x="340" y="228" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">10 × 24.00</text><text x="40" y="252" font-size="13" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">High-voltage probe</text><text x="340" y="252" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">1 × 220.00</text><line x1="40" y1="268" x2="340" y2="268" stroke="#222"/>
+<text x="40" y="294" font-size="16" font-weight="700">TOTAL</text>
+<text x="340" y="294" text-anchor="end" font-size="18" font-weight="700" font-family="'Consolas','Courier New',monospace">USD 820.00</text>
+<text x="190" y="376" text-anchor="middle" font-size="11" fill="#b3261e">課程範例單據・非真實憑證・SAMPLE ONLY</text>
+<text x="190" y="196" text-anchor="middle" font-size="64" font-weight="800" fill="#b3261e" fill-opacity="0.08" transform="rotate(-30 190 196)">SAMPLE 範例</text>
+</svg>

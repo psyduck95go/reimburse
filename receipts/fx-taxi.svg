@@ -3,10 +3,10 @@
 <text x="190" y="44" text-anchor="middle" font-size="22" font-weight="700" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">RIDE RECEIPT</text>
 <text x="190" y="70" text-anchor="middle" font-size="12" fill="#555">Card payment・VISA ****1234</text>
 <text x="40" y="104" font-size="14" font-weight="700">Tokyo City Taxi (Sample)</text>
-<text x="40" y="126" font-size="12" fill="#444">Trip R-20261204-0932</text>
-<text x="40" y="146" font-size="12" fill="#444">Date 2026-12-04</text>
+<text x="40" y="126" font-size="12" fill="#444">Trip R-20261215-0932</text>
+<text x="40" y="146" font-size="12" fill="#444">Date 2026-12-15</text>
 
-<line x1="40" y1="180" x2="340" y2="180" stroke="#222"/><text x="40" y="204" font-size="13" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">Shinjuku → Big Sight</text><text x="340" y="204" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">1 × 3,280</text><line x1="40" y1="220" x2="340" y2="220" stroke="#222"/>
+<line x1="40" y1="180" x2="340" y2="180" stroke="#222"/><text x="40" y="204" font-size="13" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">Hotel → Tokyo Big Sight</text><text x="340" y="204" text-anchor="end" font-size="13" font-family="'Consolas','Courier New',monospace">1 × 3,280</text><line x1="40" y1="220" x2="340" y2="220" stroke="#222"/>
 <text x="40" y="246" font-size="16" font-weight="700">TOTAL</text>
 <text x="340" y="246" text-anchor="end" font-size="18" font-weight="700" font-family="'Consolas','Courier New',monospace">JPY 3,280</text>
 <text x="190" y="328" text-anchor="middle" font-size="11" fill="#b3261e">課程範例單據・非真實憑證・SAMPLE ONLY</text>
