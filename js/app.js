@@ -11,6 +11,7 @@
   ];
   const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
+  const ORIG_PROJECTS = JSON.parse(JSON.stringify(SEED.projects));
   const KEY = 'reimburse-demo-v3';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -49,14 +50,15 @@
   // ---------- 狀態 ----------
   const clone = o => JSON.parse(JSON.stringify(o));
   function seed() {
-    const s = { role: 'emp', finTab: 'review', claims: clone(SEED.claims), batches: clone(SEED.batches), log: [], seq: 100, drill: null };
+    const s = { role: 'emp', finTab: 'review', claims: clone(SEED.claims), batches: clone(SEED.batches), projects: clone(ORIG_PROJECTS), log: [], seq: 100, pseq: 10, drill: null };
     s.claims.filter(c => c.step < 4 && !c.back).sort((a, b) => wait(b) - wait(a)).forEach(c => {
       const w = wait(c), ap = approver(c);
       if (w >= RU.remindDays[2]) s.log.push(`系統提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 已等待 ${w} 個工作天，已副知 ${ap.boss}，代理人 ${ap.proxy} 現在也可以簽`);
       else if (w >= RU.remindDays[1]) s.log.push(`系統再次提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 已等待 ${w} 個工作天，已副知 ${ap.boss}`);
       else if (w >= RU.remindDays[0]) s.log.push(`系統提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 等待簽核`);
     });
-    s.log.push('財務部 黃專員 撥款 12 月第 1 批，共 2 筆 NT$19,060');
+    const lb = s.batches[s.batches.length - 1]; if (lb) s.log.push(`財務部 ${SEED.approvers.finance.name} 撥款 ${lb.name}，共 ${lb.ids.length} 筆 ${nt(lb.ids.reduce((a, id) => a + (s.claims.find(c => c.id === id) || {}).amt || 0, 0))}`);
+    s.projects.filter(p => p.status === 'pending').forEach(p => s.log.push(`${p.by} 提出專案「${p.name}」（${p.center}，預算 ${nt(p.budget)}），等待財務審核`));
     return s;
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
@@ -136,7 +138,8 @@
 
   // ---------- 員工：送單 ----------
   let D = null; // 目前填寫中的單據
-  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '' });
+  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', buyerOk: false, no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '' });
+  const needBuyer = () => D && D.region === 'TW' && !!(TYPES[D.type] || {}).vat;
   const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
   function gallery() {
     const g = r => `<button type="button" class="thumb" data-sample="${r.id}"><img src="${r.file}" alt="" loading="lazy"><span>${esc(TYPES[r.type].name)}</span></button>`;
@@ -146,7 +149,7 @@
   }
   function empForm() {
     if (!D) D = blankDraft();
-    const types = Object.entries(TYPES).map(([k, t]) => opt(k, t.name, D.type)).join('');
+    const types = Object.entries(TYPES).filter(([k, t]) => t.region === D.region || k === 'other').map(([k, t]) => opt(k, t.name, D.type)).join('');
     return `<section class="card"><h2>送一張報銷</h2>
     <p class="meta">先放單據，系統會辨識欄位、檢查規則並比對預算，你只要確認。</p>
     <form id="f" novalidate>
@@ -157,20 +160,20 @@
 
       <div class="lbl">2. 辨識結果（可修改）</div>
       <div class="fields">
-        <label>單據類型<select id="type">${types}</select></label>
-        <fieldset class="seg"><legend>國內或國外</legend>
+        <fieldset class="seg"><legend>先選國內或國外</legend>
           <label><input type="radio" name="region" value="TW"${D.region === 'TW' ? ' checked' : ''}> 國內</label>
           <label><input type="radio" name="region" value="FX"${D.region === 'FX' ? ' checked' : ''}> 國外</label></fieldset>
+        <label>單據類型（${D.region === 'FX' ? '國外' : '國內'}）<select id="type">${types}</select></label>
         <label>單據日期<input id="date" type="date" value="${esc(D.date)}"></label>
         <label>店家或賣方<input id="seller" value="${esc(D.seller)}"></label>
         <label class="tw">賣方統編<input id="sellerId" inputmode="numeric" value="${esc(D.sellerId)}"></label>
-        <label class="tw">買方統編<input id="buyerId" inputmode="numeric" value="${esc(D.buyerId)}" placeholder="公司統編 ${SEED.company.taxId}"></label>
         <label>單據號碼<input id="no" value="${esc(D.no)}"></label>
         <label class="fx">幣別<select id="currency">${Object.keys(SEED.rates).map(c => opt(c, c, D.currency)).join('')}</select></label>
         <label class="fx">原幣金額<input id="orig" type="number" step="0.01" min="0" value="${esc(D.orig)}"></label>
         <label class="fx">匯率（示意）<input id="rate" type="number" step="0.0001" min="0" value="${esc(D.rate)}"></label>
       </div>
       <label class="fx chk"><input type="checkbox" id="proof"${D.proof ? ' checked' : ''}> 已附刷卡簽單或換匯水單</label>
+      <label class="chk must" id="buyerBox"><input type="checkbox" id="buyerOk"${D.buyerOk ? ' checked' : ''}> 我已確認單據上的「買方統編」有打，而且是公司統編 <b>${SEED.company.taxId}</b>（必勾）</label>
 
       <div class="lbl">3. 金額與類別</div>
       <div class="fields">
@@ -194,7 +197,7 @@
     const v = id => $(id).value;
     Object.assign(D, {
       type: v('type'), region: document.querySelector('input[name=region]:checked').value, date: v('date'), seller: v('seller'),
-      sellerId: v('sellerId').trim(), buyerId: v('buyerId').trim(), no: v('no').trim(), currency: v('currency'),
+      sellerId: v('sellerId').trim(), buyerOk: $('buyerOk').checked, no: v('no').trim(), currency: v('currency'),
       orig: v('orig'), rate: v('rate'), cat: v('cat'), center: v('center'), project: v('project'), proof: $('proof').checked, reason: v('reason')
     });
     if (D.region === 'FX') { const a = Math.round((+D.orig || 0) * (+D.rate || 0)); D.amount = a || ''; $('amt').value = D.amount; }
@@ -204,6 +207,7 @@
     readForm();
     const f = $('f'); f.classList.toggle('is-fx', D.region === 'FX');
     $('amt').readOnly = D.region === 'FX';
+    $('buyerBox').hidden = !needBuyer();
     const ctx = { SEED, TYPES, claims: S.claims };
     const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
     const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
@@ -211,13 +215,13 @@
     $('checks').innerHTML = (D.type === 'other' && !D.no && !D.amount) ? '<p class="meta">放上單據或輸入金額後，這裡會顯示檢查結果。</p>'
       : `<div class="chk2"><div><b>單據檢查</b><ul class="cl">${rc.map(li).join('') || '<li class="meta">輸入單據資料後檢查</li>'}</ul></div>
          <div><b>預算比對</b><ul class="cl">${bw.map(li).join('') || '<li class="meta">輸入金額後比對</li>'}</ul></div></div>
-         <p class="meta">以上都只是提醒，不會擋住送出；只有超過上限時需要填寫原因。</p>`;
+         <p class="meta">以上都只是提醒，不會擋住送出。必須完成的只有兩件事：勾選確認買方統編（有統一發票時），以及超過上限時填寫原因。</p>`;
     D.over = bw.some(x => x.lv === 'over'); D.warns = rc.filter(x => x.lv === 'warn').length + bw.filter(x => x.lv !== 'ok').length;
     $('reasonBox').hidden = !D.over;
   }
   function applyFields(fields, extra) {
     D = Object.assign(blankDraft(), { img: D.img, msg: D.msg }, extra);
-    Object.assign(D, { date: fields.date, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', no: fields.no || '', currency: fields.currency || 'TWD' });
+    Object.assign(D, { date: fields.date || T, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', buyerOk: false, no: fields.no || '', currency: fields.currency || 'TWD' });
     const t = TYPES[D.type]; D.region = t.region;
     if (D.region === 'FX') { D.orig = fields.amount; D.rate = SEED.rates[D.currency] || 1; D.amount = Math.round(D.orig * D.rate); D.recognized = fields.amount; }
     else { D.amount = fields.amount; D.recognized = fields.amount; }
@@ -228,41 +232,46 @@
     const s = SAMPLES.find(x => x.id === id);
     D = D || blankDraft(); D.img = s.file;
     const base = { type: s.type, cat: s.cat, project: s.project || '' };
-    if (!s.qr) {
+    if (!s.ocr) {
       D.msg = `示範：以範例資料代表 AI 辨識結果（${TYPES[s.type].name}）。正式版由後端呼叫 AI 影像辨識。`;
       return applyFields(s.fields, base);
     }
     const img = new Image();
-    img.onload = () => {
-      const p = R.readQR(img).map(R.parseEInvoice).find(Boolean);
-      if (p) {
-        D.msg = `已讀取電子發票 QR Code：${p.no}・${p.date}・總計 ${nt(p.amount)}・${p.items.length} 個品項（${p.items.map(i => i[0]).join('、')}）`;
-        applyFields(p, base);
-      } else {
-        D.msg = '這個瀏覽器不允許讀取本機圖片，改用範例資料。放到網站上（例如 GitHub Pages）就會真的解讀 QR Code。';
-        applyFields(s.fields, base);
-      }
-    };
+    img.onload = () => readInvoice(img, base, s.fields);
     img.onerror = () => { D.msg = '範例圖片載入失敗，改用範例資料。'; applyFields(s.fields, base); };
     img.src = s.file;
+  }
+  // 電子發票：辨識紙上的文字，帶入發票號碼、賣方統編、開立日期與總計
+  function readInvoice(img, base, fallback) {
+    const token = (readInvoice.n = (readInvoice.n || 0) + 1);
+    D.msg = '正在辨識單據上的文字…（第一次需要載入辨識程式，約 5 到 10 秒）'; render();
+    R.ocr(img).then(text => {
+      if (token !== readInvoice.n) return;
+      const p = R.parseInvoiceText(text, SEED.company.taxId);
+      if (p) {
+        const got = [`發票號碼 ${p.no}`, p.date && `開立日期 ${p.date}`, p.sellerId && `賣方統編 ${p.sellerId}`, p.amount && `總計 ${nt(p.amount)}`].filter(Boolean).join('・');
+        D.msg = `已辨識單據文字：${got}。店家名稱請自行確認。${p.buyerId ? `單據上看得到公司統編 ${p.buyerId}，仍請勾選確認。` : '沒有辨識到公司統編，請看單據確認。'}`;
+        applyFields(p, { ...base, type: 'einv' });
+      } else if (fallback) { D.msg = '沒有辨識出發票號碼，改用範例資料。'; applyFields(fallback, base); }
+      else { D.msg = '沒有辨識出電子發票的發票號碼。示範版只會真的辨識電子發票，其他單據請手動輸入，或改選範例單據。'; Object.assign(D, { type: 'other' }); render(); }
+    }).catch(() => {
+      if (token !== readInvoice.n) return;
+      if (fallback) { D.msg = '這個環境無法執行文字辨識（例如直接開啟本機檔案或離線），改用範例資料。放到網站上（例如 GitHub Pages）就會真的辨識。'; applyFields(fallback, base); }
+      else { D.msg = '這個環境無法執行文字辨識，請手動輸入。'; Object.assign(D, { type: 'other' }); render(); }
+    });
   }
   function useUpload(file) {
     const fr = new FileReader();
     fr.onload = () => {
       const img = new Image();
-      img.onload = () => {
-        D = D || blankDraft(); D.img = fr.result;
-        const p = R.readQR(img).map(R.parseEInvoice).find(Boolean);
-        if (p) { D.msg = `已讀取電子發票 QR Code：${p.no}・${p.date}・總計 ${nt(p.amount)}`; applyFields(p, { type: 'einv', cat: D.cat }); }
-        else { D.msg = '沒有讀到電子發票 QR Code。示範版只會真的辨識電子發票，其他單據請手動輸入，或改選範例單據。'; Object.assign(D, { type: 'other' }); render(); }
-      };
+      img.onload = () => { D = D || blankDraft(); D.img = fr.result; D.region = 'TW'; readInvoice(img, { type: 'einv', cat: D.cat }, null); };
       img.src = fr.result;
     };
     fr.readAsDataURL(file);
-  }
-  function submit() {
+  }  function submit() {
     readForm(); updateForm();
     if (!D.amount) { toast('請先輸入金額'); $('amt').focus(); return; }
+    if (needBuyer() && !D.buyerOk) { toast('請勾選確認單據上的買方統編是公司統編'); $('buyerOk').focus(); return; }
     if (D.over && !D.reason.trim()) { toast('超過上限，請填寫原因'); $('reason').focus(); return; }
     const c = {
       id: S.seq++, who: SEED.me.name, store: SEED.me.store, center: D.center, project: D.project || undefined, cat: D.cat, amt: D.amount, date: D.date || T, step: 1,
@@ -399,6 +408,52 @@
       ${list.map(t => `<p>${esc(t)}</p>`).join('') || '<p class="empty">沒有符合條件的紀錄。</p>'}</section>`;
   }
 
+  // ---------- 核銷專案：部門主管提出 → 財務審核 → 員工才能選 ----------
+  const PST = { approved: ['已核准', 'ok'], pending: ['待財務審核', 'warn'], back: ['已退回', 'bad'] };
+  const projWait = p => R.bizDays(p.h[p.h.length - 1][0], T, H);
+  function projCard(p, acts) {
+    const [st, k] = PST[p.status], used = p.status === 'approved' ? R.projectSpend({ SEED, claims: S.claims }, p.id).total : 0;
+    return `<div class="claim" id="proj-${p.id}"><div class="row"><span><b>${esc(p.name)}</b> <span class="meta">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</span></span><span class="amt">${nt(p.budget)}</span></div>
+      <p class="meta small">${esc(p.purpose || '')}</p>
+      <p class="st ${k === 'bad' ? 'bad' : k === 'warn' ? 'lv2' : 'lv0'}">${st}${p.status === 'pending' ? `・已等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天` : ''}${p.status === 'back' ? `：${esc(p.back)}` : ''}${p.status === 'approved' ? `・已使用 ${nt(used)}（${Math.round(used / p.budget * 100)}%）` : ''}</p>
+      ${acts || ''}<details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>`;
+  }
+  function projMgr() {
+    const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => ['back', 'pending', 'approved'].indexOf(a.status) - ['back', 'pending', 'approved'].indexOf(b.status));
+    const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: '' };
+    return `<section class="card"><h2>${P.id ? `修改後重送：${esc(P.id)}` : '新增核銷專案'}</h2>
+      <p class="meta">為部門的任務開一個專案，員工報銷時就能把費用歸屬到這裡，改扣專案預算。送出後直接交給財務審核，核准後員工才選得到。</p>
+      <form id="pf" novalidate><div class="fields">
+        <label>專案或任務名稱<input id="pname" value="${esc(P.name)}" placeholder="例如：C 客戶新機台導入支援"></label>
+        <label>成本歸屬部門<select id="pcenter">${CENTERS.map(c => opt(c, c, P.center)).join('')}</select></label>
+        <label>預算（新台幣）<input id="pbudget" type="number" min="1" inputmode="numeric" value="${esc(P.budget)}" placeholder="例如 60000"></label>
+        <label>開始月份<input id="pstart" type="month" value="${esc(P.start)}"></label>
+        <label>結束月份<input id="pend" type="month" value="${esc(P.end)}"></label>
+      </div>
+      <label>用途與預估費用<textarea id="ppurpose" rows="3" placeholder="例如：現場支援差旅約 30,000、樣品寄送約 10,000、治具約 20,000">${esc(P.purpose)}</textarea></label>
+      <div class="acts" style="margin-top:12px"><button class="go" type="submit">送財務審核</button>${P.id ? '<button class="sm" type="button" id="pcancel">取消修改</button>' : ''}</div></form></section>
+      <section class="card"><h2>本部門的專案（${mine.length}）</h2>${mine.map(p => projCard(p, p.status === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : '')).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
+  }
+  function projReview() {
+    const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => projWait(b) - projWait(a));
+    const done = S.projects.filter(p => p.status !== 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
+    return `<section class="card"><h2>待審核的核銷專案（${all.length}）</h2><p class="meta">部門主管提出的專案與預算。這裡只審專案本身；專案底下的報銷單，仍在「待審核」分頁逐筆審。</p>
+      ${all.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pok="${p.id}">核准專案</button><button class="sm" data-pno="${p.id}">退回修改</button></div>`)).join('') || '<p class="empty">沒有待審核的專案。</p>'}</section>
+      <section class="card"><h2>已處理的專案（${done.length}）</h2>${done.map(p => projCard(p)).join('')}</section>`;
+  }
+  function saveProject() {
+    const v = id => $(id).value.trim(), name = v('pname'), budget = +v('pbudget');
+    if (!name) { toast('請填寫專案或任務名稱'); $('pname').focus(); return; }
+    if (!budget) { toast('請填寫預算'); $('pbudget').focus(); return; }
+    if (v('pend') < v('pstart')) { toast('結束月份不能早於開始月份'); $('pend').focus(); return; }
+    const data = { name, center: v('pcenter'), budget, start: v('pstart'), end: v('pend'), purpose: v('ppurpose') };
+    let p = S.pdraft && S.pdraft.id ? S.projects.find(x => x.id === S.pdraft.id) : null;
+    if (p) { Object.assign(p, data, { status: 'pending' }); delete p.back; p.h.push([T, ME.store, '修改後重送']); }
+    else { p = { id: 'P' + String(S.pseq++).padStart(2, '0'), ...data, booked: 0, status: 'pending', by: ME.store, h: [[T, ME.store, '提出']] }; S.projects.push(p); }
+    const again = !!(S.pdraft && S.pdraft.id); S.pdraft = null;
+    say(`${ME.store} ${again ? '修改後重送' : '提出'}專案「${p.name}」（${p.center}，預算 ${nt(p.budget)}），已通知財務 ${SEED.approvers.finance.name} 審核`); render();
+  }
+
   // ---------- 總覽頁 ----------
   const DEPT = { 1: c => `${c.store}`, 2: () => '副總室', 3: () => '財務部' };
   function whereNow(c) {
@@ -423,10 +478,10 @@
   function approverHome(r) {
     const q = pend(r), late = q.filter(c => wait(c) >= RU.remindDays[1]), tab = r === 'dir' ? 'queue' : 'queue';
     const tiles = [[q.length, '待我簽核'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0]];
-    if (r === 'fin') { const ready = S.claims.filter(c => c.step === 4 && !c.paid); tiles.push([ready.length, '待撥款'], [md(R.nextBatch(T, RU.batchDays, H)), '下一個撥款日']); }
+    if (r === 'fin') { const ready = S.claims.filter(c => c.step === 4 && !c.paid); tiles.push([S.projects.filter(p => p.status === 'pending').length, '待審核專案'], [ready.length, '待撥款'], [md(R.nextBatch(T, RU.batchDays, H)), '下一個撥款日']); }
     if (r === 'dir') { const going = S.claims.filter(c => c.step < 4 && !c.back); tiles.push([going.length, '全公司簽核中'], [going.filter(c => wait(c) >= RU.remindDays[1]).length, `全公司等待 ${RU.remindDays[1]} 天以上`, going.some(c => wait(c) >= RU.remindDays[1])]); }
     return `<section class="card"><h2>總覽</h2>${kpis(tiles)}<h3>等最久的五筆</h3>${recentTable(q.slice(0, 5), tab, '沒有待處理的單，全部清空了。')}
-      <div class="quick"><button class="sm yes" data-tab="queue">前往簽核</button>${r === 'dir' ? '<button class="sm" data-tab="track">看全公司簽核追蹤</button>' : ''}${r === 'fin' ? '<button class="sm" data-tab="pay">前往撥款</button>' : ''}</div></section>`;
+      <div class="quick"><button class="sm yes" data-tab="queue">前往簽核</button>${r === 'dir' ? '<button class="sm" data-tab="track">看全公司簽核追蹤</button>' : ''}${r === 'fin' ? '<button class="sm" data-tab="proj">審核專案</button><button class="sm" data-tab="pay">前往撥款</button>' : ''}${r === 'store' ? '<button class="sm" data-tab="proj">新增核銷專案</button>' : ''}</div></section>`;
   }
 
   // ---------- 繪製 ----------
@@ -445,6 +500,7 @@
     if (r === 'store') return [
       ['home', '總覽', () => approverHome('store'), storeSide],
       ['queue', '待我簽核', () => queue('store', '待部門主管核准'), null, pend('store').length],
+      ['proj', '核銷專案', projMgr, null, S.projects.filter(p => p.center === SEED.me.store && p.status === 'back').length],
       ['log', '通知紀錄', () => logPage('store'), null]];
     if (r === 'dir') return [
       ['home', '總覽', () => approverHome('dir'), dirSide],
@@ -454,6 +510,7 @@
     return [
       ['home', '總覽', () => approverHome('fin'), finSide],
       ['queue', '待審核', () => queue('fin', '待財務審核'), null, pend('fin').length],
+      ['proj', '專案審核', projReview, null, S.projects.filter(p => p.status === 'pending').length],
       ['pay', '撥款', finPay, finBatches, ready().length],
       ['analysis', '預算分析', finAnalysis, null],
       ['log', '通知紀錄', () => logPage('fin'), null]];
@@ -461,6 +518,7 @@
   const tabOf = r => { S.tabs = S.tabs || {}; return S.tabs[r] || 'home'; };
   function goTab(tab, focusId) { S.tabs = S.tabs || {}; S.tabs[S.role] = tab; S.focus = focusId || null; if (focusId) S.filters = {}; S.drill = null; render(); }
   function render() {
+    S.projects = S.projects || clone(ORIG_PROJECTS); SEED.projects = S.projects.filter(p => p.status === 'approved');
     nav(); const r = S.role, ps = pages(r);
     const p = ps.find(x => x[0] === tabOf(r)) || ps[0];
     $('main').classList.toggle('wide', !p[3]);
@@ -534,7 +592,7 @@
     if (c.step === 4) { c.h.push([T, by, '審核通過']); say(`${c.who} 的${c.cat} ${nt(c.amt)} 已審核通過，排入 ${md(R.nextBatch(T, RU.batchDays, H))} 撥款`); }
     else { c.h.push([T, by, '核准']); say(`${by} 核准 ${c.who} 的${c.cat} ${nt(c.amt)}（${from}），已通知 ${approver(c).name}`); }
   }
-  let backId = null, backBy = null;
+  let backId = null, backBy = null, backKind = 'claim';
   document.addEventListener('click', e => {
     const b = e.target.closest('button,[data-drill]'); if (!b) return;
     if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; S.via = null; render(); return; }
@@ -550,9 +608,13 @@
     if (b.dataset.fclear) { S.filters[b.dataset.fclear] = {}; render(); return; }
     if (b.dataset.notify) { openNotify(S.claims.find(x => x.id === +b.dataset.notify)); return; }
     if (b.id === 'unlink') { S.via = null; render(); return; }
+    if (b.dataset.pok) { const p = S.projects.find(x => x.id === b.dataset.pok); p.status = 'approved'; p.h.push([T, ME.fin, '核准']); say(`財務 ${ME.fin} 核准專案「${p.name}」，${p.center} 的員工現在可以把費用歸屬到這個專案`); render(); return; }
+    if (b.dataset.pno) { backKind = 'proj'; backId = b.dataset.pno; backBy = ME.fin; $('dlgmeta').textContent = '部門主管修改後會直接回到財務審核。'; $('why').value = ''; $('dlg').showModal(); return; }
+    if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: p.purpose }; render(); window.scrollTo(0, 0); return; }
+    if (b.id === 'pcancel') { S.pdraft = null; render(); return; }
     const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
     if (b.dataset.ok) { approve(c); render(); }
-    else if (b.dataset.no) { backId = id; backBy = ME[S.role]; $('why').value = ''; $('dlg').showModal(); }
+    else if (b.dataset.no) { backKind = 'claim'; backId = id; backBy = ME[S.role]; $('dlgmeta').textContent = '員工補件後會直接回到你這一關，不用重跑前面的流程。'; $('why').value = ''; $('dlg').showModal(); }
     else if (b.dataset.fix) {
       const stepName = STEPS[c.step]; delete c.back; c.h.push([T, c.who, `補件後重送，直接回到「${stepName}」`]);
       say(`${c.who} 補件重送 ${c.cat} ${nt(c.amt)}，直接回到「${stepName}」，已通知 ${approver(c).name}`); render();
@@ -589,13 +651,15 @@
     if (!e.target.closest || !e.target.closest('#f')) return;
     if (e.target.id === 'currency') { $('rate').value = SEED.rates[e.target.value] || 1; }
     if (e.target.id === 'project' && e.target.value) { const p = SEED.projects.find(x => x.id === e.target.value); if (p) $('center').value = p.center; }
-    if (e.target.name === 'region' && e.target.value === 'FX' && $('currency').value === 'TWD') { $('currency').value = 'USD'; $('rate').value = SEED.rates.USD; }
-    if (e.target.id === 'type') { const t = TYPES[e.target.value]; if (t && t.region) document.querySelector(`input[name=region][value=${t.region}]`).checked = true; }
+    if (e.target.name === 'region') { readForm(); const rg = e.target.value; if ((TYPES[D.type] || {}).region !== rg) D.type = 'other'; if (rg === 'FX' && D.currency === 'TWD') { D.currency = 'USD'; D.rate = SEED.rates.USD; } if (rg === 'TW') { D.currency = 'TWD'; D.rate = 1; } render(); return; }
     updateForm();
   });
-  document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } });
+  document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } if (e.target.id === 'pf') { e.preventDefault(); saveProject(); } });
   $('dlg').addEventListener('close', () => {
-    if ($('dlg').returnValue === 'ok' && backId) {
+    if ($('dlg').returnValue === 'ok' && backId && backKind === 'proj') {
+      const p = S.projects.find(x => x.id === backId); p.status = 'back'; p.back = $('why').value.trim() || '請補充說明'; p.h.push([T, backBy, '退回：' + p.back]);
+      say(`財務 ${backBy} 退回專案「${p.name}」：${p.back}（已通知 ${p.by}）`); render();
+    } else if ($('dlg').returnValue === 'ok' && backId) {
       const c = S.claims.find(x => x.id === backId), by = backBy;
       c.back = $('why').value.trim() || '請補件'; c.h.push([T, by, '退回：' + c.back]);
       say(`${by} 退回 ${c.who} 的${c.cat}：${c.back}（補件後直接回到「${STEPS[c.step]}」）`); render();

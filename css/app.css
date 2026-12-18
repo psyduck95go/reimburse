@@ -141,3 +141,5 @@ dialog label{margin:12px 0 6px}
 @media (max-width:640px){.recent .hide-s{display:none}}
 .recent td:first-child,.recent td:last-child,.recent .n{white-space:nowrap}
 .recent .where .meta{font-weight:400}
+.chk.must{display:block;margin:12px 0 0;padding:10px 12px;border:2px solid var(--warn);border-radius:10px;background:var(--warnbg);font-weight:500}
+#pf textarea{font:inherit;font-size:16px;width:100%;padding:8px 12px;border:2px solid var(--pl);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:6px}

@@ -61,11 +61,28 @@ window.SEED = {
   },
 
   // 專案與任務：費用可歸屬到這些專案，改扣專案預算
+  // 部門主管提出、財務核准後才會出現在員工的「專案或任務」選單。status：approved 已核准、pending 待財務審核、back 已退回
   projects: [
-    { id: 'P01', name: 'SEMICON Japan 2026 參展', center: '業務部', budget: 600000, booked: 420000 },
-    { id: 'P02', name: 'Opto-SiC 繼電器開發', center: '研發部', budget: 800000, booked: 512000 },
-    { id: 'P03', name: 'A 客戶高頻探針卡驗證', center: '應用工程部', budget: 120000, booked: 38000 },
-    { id: 'P04', name: '車用品質驗證稽核', center: '品保部', budget: 200000, booked: 90000 }
+    { id: 'P01', name: 'SEMICON Japan 2026 參展', center: '業務部', budget: 600000, booked: 420000, status: 'approved', by: '李經理', start: '2026-10', end: '2026-12',
+      purpose: '東京展攤位、展品運送、人員機票與住宿', h: [['2026-09-15', '李經理', '提出'], ['2026-09-17', '許專員', '核准']] },
+    { id: 'P02', name: 'Opto-SiC 繼電器開發', center: '研發部', budget: 800000, booked: 512000, status: 'approved', by: '張經理', start: '2026-07', end: '2027-06',
+      purpose: '高壓切換新品開發的樣品、零件與驗證費用', h: [['2026-06-20', '張經理', '提出'], ['2026-06-24', '許專員', '核准']] },
+    { id: 'P03', name: 'A 客戶高頻探針卡驗證', center: '應用工程部', budget: 120000, booked: 38000, status: 'approved', by: '王經理', start: '2026-11', end: '2027-02',
+      purpose: '到客戶測試廠驗證的差旅、樣品寄送與治具', h: [['2026-10-28', '王經理', '提出'], ['2026-10-30', '許專員', '核准']] },
+    { id: 'P04', name: '車用品質驗證稽核', center: '品保部', budget: 200000, booked: 90000, status: 'approved', by: '吳經理', start: '2026-09', end: '2027-03',
+      purpose: '車用品質系統稽核的委外測試與顧問費', h: [['2026-08-25', '吳經理', '提出'], ['2026-08-28', '許專員', '核准']] },
+    // ---- 待財務審核的專案申請 ----
+    { id: 'P05', name: '新竹客戶 ATE 板卡導入支援', center: '應用工程部', budget: 60000, booked: 0, status: 'pending', by: '王經理', start: '2027-01', end: '2027-03',
+      purpose: '協助客戶導入新款繼電器模組：現場支援差旅、樣品與轉接治具', h: [['2026-12-15', '王經理', '提出']] },
+    { id: 'P06', name: 'SEMICON West 2027 參展籌備', center: '業務部', budget: 450000, booked: 0, status: 'pending', by: '李經理', start: '2027-01', end: '2027-07',
+      purpose: '美國展攤位訂金、展品運送、人員差旅', h: [['2026-12-11', '李經理', '提出']] },
+    { id: 'P07', name: '高壓繼電器壽命測試', center: '研發部', budget: 180000, booked: 0, status: 'pending', by: '張經理', start: '2027-01', end: '2027-04',
+      purpose: '委外壽命測試與測試用耗材', h: [['2026-12-17', '張經理', '提出']] },
+    { id: 'P08', name: '產線治具更新', center: '製造部', budget: 90000, booked: 0, status: 'pending', by: '蔡經理', start: '2027-01', end: '2027-02',
+      purpose: '自動化測試站治具與校正', h: [['2026-12-16', '蔡經理', '提出']] },
+    { id: 'P09', name: 'B 客戶探針卡接觸不良改善', center: '應用工程部', budget: 40000, booked: 0, status: 'back', by: '王經理', start: '2026-12', end: '2027-01',
+      back: '請補上預估費用明細（差旅、樣品各約多少）', purpose: '客訴處理：到廠分析與替換樣品',
+      h: [['2026-12-08', '王經理', '提出'], ['2026-12-10', '許專員', '退回：請補上預估費用明細（差旅、樣品各約多少）']] }
   ],
 
   // 匯率（示意值，正式版取單據日期當天的臺灣銀行牌價）

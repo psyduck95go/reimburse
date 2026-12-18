@@ -26,38 +26,38 @@
     return null;
   };
 
-  // 財政部電子發票左側 QR Code：前 77 碼為固定欄位，之後以冒號分隔品項
-  R.parseEInvoice = text => {
-    const m = /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})(\d{4})([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})(\d{8})(\d{8})/.exec(text || '');
-    if (!m) return null;
-    const out = {
-      no: m[1], date: `${+m[2] + 1911}-${m[3]}-${m[4]}`, random: m[5],
-      untaxed: parseInt(m[6], 16), amount: parseInt(m[7], 16),
-      buyerId: m[8] === '00000000' ? '' : m[8], sellerId: m[9], currency: 'TWD', items: []
-    };
-    const rest = text.slice(77).split(':');
-    if (rest[4] === '1' || rest[4] === '0') for (let i = 5; i + 2 < rest.length && rest[i]; i += 3) out.items.push([rest[i], +rest[i + 1], +rest[i + 2]]);
-    return out;
+  // 電子發票證明聯的文字辨識：只讀紙上印出來的文字，不掃 QR Code。
+  // 從辨識出的文字找出發票號碼（兩碼英文＋8 碼數字）、開立日期、統編（8 碼數字）與總計。
+  R.parseInvoiceText = (text, taxId) => {
+    const s = (text || '').replace(/[|｜]/g, ' ');
+    const no = /\b([A-Z]{2})\s*[-–—]?\s*(\d{8})\b/.exec(s);
+    if (!no) return null;
+    let date = '';
+    const d1 = /(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s), d2 = /\b(1\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(s);
+    const pad = n => String(n).padStart(2, '0');
+    if (d1) date = `${d1[1]}-${pad(d1[2])}-${pad(d1[3])}`; else if (d2) date = `${+d2[1] + 1911}-${pad(d2[2])}-${pad(d2[3])}`;
+    const ids = (s.replace(no[0], ' ').match(/\b\d{8}\b/g) || []).filter((v, i, a) => a.indexOf(v) === i);
+    const sellerId = ids.find(v => v !== taxId) || '', buyerId = ids.includes(taxId) ? taxId : '';
+    const tot = /(?:NT\S?|總計|合計)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)/i.exec(s);
+    return { no: no[1] + no[2], date, sellerId, buyerId, amount: tot ? +tot[1].replace(/,/g, '') : '', currency: 'TWD' };
   };
 
-  // 從圖片讀 QR：整張、左半、右半各試一次（電子發票有左右兩個 QR）
-  R.readQR = img => {
-    if (!window.jsQR) return [];
-    const scale = Math.min(3, 1600 / Math.max(img.naturalWidth || img.width, 1));
-    const w = Math.round((img.naturalWidth || img.width) * scale), h = Math.round((img.naturalHeight || img.height) * scale);
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    const g = cv.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
-    const found = [];
-    for (const [x, cw] of [[0, w], [0, Math.ceil(w / 2)], [Math.floor(w / 2), Math.ceil(w / 2)]]) {
-      try {
-        const d = g.getImageData(x, 0, cw, h), r = jsQR(d.data, cw, h, { inversionAttempts: 'attemptBoth' });
-        if (r && r.data && !found.includes(r.data)) found.push(r.data);
-      } catch (e) { return found; }
-    }
-    return found;
+  // 文字辨識（OCR）：用 Tesseract.js 在瀏覽器內辨識，圖片不會送到任何伺服器。程式庫第一次使用時才從 CDN 載入。
+  const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  let tessLoad = null;
+  const loadTess = () => tessLoad || (tessLoad = new Promise((ok, no) => {
+    if (window.Tesseract) return ok();
+    const sc = document.createElement('script'); sc.src = TESS; sc.onload = ok; sc.onerror = () => { tessLoad = null; no(new Error('load')); }; document.head.appendChild(sc);
+  }));
+  R.ocr = async img => {
+    await loadTess();
+    const k = Math.min(3, 2000 / Math.max(img.naturalWidth || img.width, 1));
+    const cv = document.createElement('canvas'); cv.width = Math.round((img.naturalWidth || img.width) * k); cv.height = Math.round((img.naturalHeight || img.height) * k);
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+    g.getImageData(0, 0, 1, 1); // 本機檔案開啟時圖片無法讀取，這裡會丟出錯誤，交給呼叫端改用範例資料
+    const w = await window.Tesseract.createWorker('eng');
+    try { return (await w.recognize(cv)).data.text; } finally { w.terminate(); }
   };
-
   const nt = n => 'NT$' + Math.round(n).toLocaleString('en-US');
   R.nt = nt;
 
@@ -71,9 +71,8 @@
       dup ? warn(`這張單據號碼已經報過（${dup.who}・${R.md(dup.date)}・${nt(dup.amt)}），請確認不是重複報銷`) : ok('單據號碼沒有重複');
     }
     if (f.region === 'TW' && t.vat) {
-      if (!f.buyerId) warn(`沒有打公司統編，無法扣抵進項稅額。下次請告知店家統編 ${SEED.company.taxId}`);
-      else if (f.buyerId !== SEED.company.taxId) warn(`買方統編 ${f.buyerId} 不是公司統編 ${SEED.company.taxId}`);
-      else ok('買方統編正確');
+      if (f.buyerOk) ok(`已確認單據上的買方統編是公司統編 ${SEED.company.taxId}`);
+      else warn(`請確認單據上有打公司統編 ${SEED.company.taxId}，並勾選確認（沒打統編無法扣抵進項稅額）`);
     }
     if (f.date) {
       const age = R.daysBetween(f.date, SEED.today);

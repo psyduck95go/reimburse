@@ -1,6 +1,6 @@
 // 單據類型與辨識規則，以及範例單據。
 // 範例單據圖片放在 receipts/ 資料夾，皆為課程示範用的假單據，不是真實憑證。
-// 電子發票會真的解讀圖片上的 QR Code；其他單據在示範版中，以下方的 fields 代表 AI 辨識結果。
+// 電子發票會真的辨識圖片上的文字（發票號碼、日期、統編、總計）；其他單據在示範版中，以下方的 fields 代表 AI 辨識結果。
 window.RECEIPT_TYPES = {
   einv:    { name: '電子發票',                       region: 'TW', vat: true,  cats: ['交通', '餐費', '交際', '樣品與零件', '實驗耗材', '教育訓練', '其他'] },
   tri:     { name: '三聯式統一發票',                 region: 'TW', vat: true,  cats: ['交際', '快遞運費', '樣品與零件', '實驗耗材', '儀器校正', '委外測試', '教育訓練', '其他'] },
@@ -20,7 +20,7 @@ window.RECEIPT_TYPES = {
 };
 
 window.RECEIPTS = [
-  { id: 'tw-einvoice', file: 'receipts/tw-einvoice.svg', type: 'einv', cat: '樣品與零件', qr: true,
+  { id: 'tw-einvoice', file: 'receipts/tw-einvoice.svg', type: 'einv', cat: '樣品與零件', ocr: true,
     fields: { date: '2026-12-15', seller: '光華電子材料行（範例）', sellerId: '24681357', buyerId: '12345678', no: 'AB12345678', currency: 'TWD', amount: 2450 },
     items: [['SMA 轉接頭', 4, 350], ['同軸線 1m', 2, 480], ['絕緣膠帶', 3, 30]] },
   { id: 'tw-triplicate', file: 'receipts/tw-triplicate.svg', type: 'tri', cat: '儀器校正',
