@@ -129,3 +129,15 @@ dialog label{margin:12px 0 6px}
 .st .told{display:block;font-weight:400;color:var(--mute)}.sm:disabled{opacity:.55;cursor:default}
 .claim.focus{outline:3px solid var(--y);outline-offset:6px;border-radius:6px}
 .via{font-size:14px;padding:10px 12px;border-radius:10px;background:var(--bg);margin-bottom:12px}
+/* 角色分頁與總覽 */
+#tabbar{grid-column:1/-1}
+#tabbar .tabs{margin:0;overflow-x:auto;white-space:nowrap}
+#tabbar .tabs b{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--y);color:#111;font-size:12px;line-height:20px}
+.recent td,.recent th{vertical-align:top}
+.recent .where{font-size:14px}
+.recent .where.bad{color:var(--bad);font-weight:700}
+.recent .where.warn{color:var(--warn);font-weight:700}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+@media (max-width:640px){.recent .hide-s{display:none}}
+.recent td:first-child,.recent td:last-child,.recent .n{white-space:nowrap}
+.recent .where .meta{font-weight:400}
