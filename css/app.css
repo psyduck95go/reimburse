@@ -161,3 +161,21 @@ dialog label{margin:12px 0 6px}
 /* 辨識不到、需要手動填寫的欄位 */
 .fields label.need{color:var(--warn)}
 .fields label.need input{background:var(--warnbg);border-color:#e0a800}
+
+/* 核銷專案卡片：左邊資訊、右邊固定一欄預算使用；整體限寬，避免視線拉太遠 */
+.plist,.pcount{max-width:760px}
+.pcount{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
+.pgh{font-size:14px;color:var(--mute);margin:20px 0 2px;font-weight:700}
+.proj{display:grid;grid-template-columns:minmax(0,1fr) 168px;gap:20px;padding:14px 0;border-top:1px solid var(--pl)}
+.ptitle{margin:0 0 2px;font-size:16px;line-height:1.5}
+.ppurpose{margin:6px 0 0;color:var(--ink)}
+.pchip{display:inline-block;font-size:12px;font-weight:700;padding:1px 9px;border-radius:999px;margin-right:8px;vertical-align:2px;white-space:nowrap}
+.pchip.ok{background:light-dark(#e6f4ec,#173324);color:var(--ok)}.pchip.warn{background:var(--warnbg);color:var(--warn)}
+.pchip.bad{background:var(--badbg);color:var(--bad)}.pchip.done{background:var(--card);color:var(--mute);border:1px solid var(--pl)}
+.pnote{margin:8px 0 0;font-size:14px;color:var(--mute)}.pnote em{font-style:normal;color:var(--bad);font-weight:700}
+.pnote.warn,.pnote.bad{padding:6px 10px;border-radius:8px}.pnote.warn{background:var(--warnbg);color:var(--warn)}.pnote.bad{background:var(--badbg);color:var(--bad);font-weight:700}
+.pfig{border-left:1px solid var(--pl);padding-left:16px;align-self:start}
+.pfig p{margin:0}.pbig{font-size:24px;font-weight:700;line-height:1.2}.pbig small{font-size:14px;margin-left:1px}
+.pbar{height:6px;background:var(--pl);border-radius:3px;overflow:hidden;margin:6px 0}.pbar i{display:block;height:100%;background:var(--ink)}
+.pbar.hi i{background:#ef9f27}.pbar.over i{background:var(--bad)}.pbar.done i{background:var(--mute)}
+@media (max-width:560px){.proj{grid-template-columns:1fr;gap:10px}.pfig{border-left:0;padding-left:0}}

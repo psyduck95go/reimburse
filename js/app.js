@@ -12,7 +12,7 @@
   const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
   const ORIG_PROJECTS = JSON.parse(JSON.stringify(SEED.projects));
-  const KEY = 'reimburse-demo-v3';
+  const KEY = 'reimburse-demo-v4';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const nt = R.nt, md = R.md;
@@ -439,15 +439,27 @@
   }
 
   // ---------- 核銷專案：部門主管提出 → 財務審核 → 員工才能選 ----------
-  const PST = { approved: ['已核准', 'ok'], pending: ['待財務審核', 'warn'], back: ['已退回', 'bad'] };
+  const PST = { approved: ['進行中', 'ok'], pending: ['待財務審核', 'warn'], back: ['已退回', 'bad'], closed: ['已結案', 'done'] };
   const projWait = p => R.bizDays(p.h[p.h.length - 1][0], T, H);
+  const projUsed = p => p.status === 'closed' ? p.spent : p.status === 'approved' ? R.projectSpend({ SEED, claims: S.claims }, p.id).total : 0;
+  // 專案卡片：左邊是名稱、期間、用途與需要注意的事；右邊固定一欄放預算使用，視線只要看兩個地方
   function projCard(p, acts) {
-    const [st, k] = PST[p.status], used = p.status === 'approved' ? R.projectSpend({ SEED, claims: S.claims }, p.id).total : 0;
-    return `<div class="claim" id="proj-${p.id}"><div class="row"><span><b>${esc(p.name)}</b> <span class="meta">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</span></span><span class="amt">${nt(p.budget)}</span></div>
-      <p class="meta small">${esc(p.purpose || '')}</p>
-      <p class="st ${k === 'bad' ? 'bad' : k === 'warn' ? 'lv2' : 'lv0'}">${st}${p.status === 'pending' ? `・已等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天` : ''}${p.status === 'back' ? `：${esc(p.back)}` : ''}${p.status === 'approved' ? `・已使用 ${nt(used)}（${Math.round(used / p.budget * 100)}%）` : ''}</p>
-      ${acts || ''}<details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>`;
+    const [st, k] = PST[p.status], used = projUsed(p), pct = p.budget ? Math.round(used / p.budget * 100) : 0;
+    const live = p.status === 'approved' || p.status === 'closed';
+    const fig = live
+      ? `<div class="pfig"><p class="pbig">${pct}<small>%</small></p><div class="pbar ${p.status === 'closed' ? 'done' : pct > 100 ? 'over' : pct >= 80 ? 'hi' : ''}"><i style="width:${Math.min(pct, 100)}%"></i></div><p class="small">已用 ${nt(used)}</p><p class="meta small">預算 ${nt(p.budget)}</p></div>`
+      : `<div class="pfig"><p class="meta small">申請預算</p><p class="pbig">${nt(p.budget)}</p></div>`;
+    let note = '';
+    if (p.status === 'pending') note = `<p class="pnote warn">已等待 ${esc(SEED.approvers.finance.name)} ${projWait(p)} 個工作天</p>`;
+    if (p.status === 'back') note = `<p class="pnote bad">退回原因：${esc(p.back)}</p>`;
+    if (p.status === 'closed') note = `<p class="pnote">${md(p.closed)} 結案・${used <= p.budget ? `結餘 ${nt(p.budget - used)} 歸回部門預算` : `<em>超支 ${nt(used - p.budget)}</em>${p.over ? `：${esc(p.over)}` : ''}`}</p>`;
+    return `<div class="proj" id="proj-${p.id}"><div class="pmain">
+      <p class="ptitle"><span class="pchip ${k}">${st}</span><b>${esc(p.name)}</b></p>
+      <p class="meta small">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</p>
+      <p class="small ppurpose">${esc(p.purpose || '')}</p>${note}${acts || ''}
+      <details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>${fig}</div>`;
   }
+  const PGROUPS = [['back', '需要修改'], ['pending', '等待財務審核'], ['approved', '進行中'], ['closed', '已結案']];
   function projMgr() {
     const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
     const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: '' };
@@ -462,7 +474,9 @@
       </div>
       <label>用途與預估費用<textarea id="ppurpose" rows="3" placeholder="例如：現場支援差旅約 30,000、樣品寄送約 10,000、治具約 20,000">${esc(P.purpose)}</textarea></label>
       <div class="acts" style="margin-top:12px"><button class="go" type="submit">送財務審核</button>${P.id ? '<button class="sm" type="button" id="pcancel">取消修改</button>' : ''}</div></form></section>
-      <section class="card"><h2>本部門的專案（${mine.length}）</h2>${mine.map(p => projCard(p, p.status === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : '')).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
+      <section class="card"><h2>本部門的專案（${mine.length}）</h2>
+      <p class="pcount">${PGROUPS.map(([s, l]) => `<span class="pchip ${PST[s][1]}">${l} ${mine.filter(p => p.status === s).length}</span>`).join('')}</p>
+      ${PGROUPS.map(([s, l]) => { const g = mine.filter(p => p.status === s); return g.length ? `<h3 class="pgh">${l}（${g.length}）</h3><div class="plist">${g.map(p => projCard(p, s === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : '')).join('')}</div>` : ''; }).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
   }
   function projReview() {
     const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
