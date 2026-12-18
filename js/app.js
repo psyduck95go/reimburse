@@ -96,16 +96,27 @@
   }
 
   // ---------- 單據卡片 ----------
+  // 精簡進度點：完成的關卡實心，目前這關依等待天數變色（3 天起黃、5 天起或退回紅），下方標出卡在誰
   function stepsBar(c) {
-    return '<div class="steps">' + STEPS.map((s, i) => {
-      if (i === 2 && !needsDir(c)) return '';
-      let k = i < c.step || (i === 4 && c.paid) ? 'd' : i === c.step ? 'c' : '';
-      if (i === 4 && c.step === 4 && !c.paid) k = 'c';
-      if (c.back && i === c.step) k = 'x';
-      return `<span class="${k}">${s}</span>`;
+    const lv = c.back ? 'x' : c.step < 4 ? 'c' + remind(c).lv : 'c0';
+    const items = STEPS.map((s, i) => i === 2 && !needsDir(c) ? null : { s, i }).filter(Boolean);
+    return '<div class="dots" role="list">' + items.map(({ s, i }, n) => {
+      let k = i < c.step || (i === 4 && c.paid) ? 'd' : i === c.step ? lv : '';
+      if (i === 4 && c.step === 4 && !c.paid) k = 'c0';
+      const who = i === c.step && c.step < 4 ? `<small>${esc(approver(c).name)}</small>` : '';
+      const line = n < items.length - 1 ? `<span class="ln${i < c.step && !(c.back && i + 1 >= c.step) ? ' d' : ''}"></span>` : '';
+      return `<span class="dot ${k}" role="listitem"${i === c.step ? ' aria-current="step"' : ''}><i></i>${s}${who}</span>${line}`;
     }).join('') + '</div>';
   }
-  function history(c) {
+  function statusLine(c) {
+    if (c.back) return { k: 'bad', t: `已退回：${c.back}・補件後直接回到「${STEPS[c.step]}」，前面已核准的關卡不用重跑` };
+    if (c.paid || c.step >= 4) return { k: 'done', t: eta(c) };
+    const r = remind(c), ap = approver(c), bits = [r.w ? `等待 ${ap.name} ${r.w} 個工作天` : `今天剛送到 ${ap.name}`];
+    if (r.lv >= 2) bits.push(`已副知 ${ap.boss}`);
+    if (r.lv >= 3) bits.push(`代理人 ${ap.proxy} 也可以簽`);
+    bits.push(eta(c).replace('若各關準時簽核，', ''));
+    return { k: r.lv >= 3 ? 'bad' : r.lv >= 2 ? 'warn' : '', t: bits.join('・') };
+  }  function history(c) {
     const rows = c.h.map((e, i) => {
       const stay = i > 0 ? R.bizDays(c.h[i - 1][0], e[0], H) : null;
       return `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}${stay !== null ? `<span class="meta">（距上一步 ${stay} 個工作天）</span>` : ''}</li>`;
@@ -123,20 +134,12 @@
   function card(c, acts, opts = {}) {
     const proj = c.project ? SEED.projects.find(p => p.id === c.project) : null;
     const where = proj ? `專案：${proj.name}` : c.center;
-    let status = '';
-    if (c.back) {
-      const stepName = STEPS[c.step];
-      status = `<p class="st bad">已退回：${esc(c.back)}<br>補件後直接回到「${stepName}」，前面已核准的關卡不用重跑。</p>`;
-    } else if (c.step < 4) {
-      const r = remind(c);
-      const told = toldNow(c);
-      const toldTxt = told ? `<span class="told">${opts.emp ? '你' : esc(c.who) + ' '}已於 ${md(told.d)} 用 ${esc(told.ch)} 通知 ${esc(approver(c).name)}</span>` : '';
-      status = `<p class="st lv${r.lv}">${esc(r.t)}${toldTxt}${opts.emp ? '<span class="meta told">系統會依天數自動提醒；想親自說一聲，可以按下方按鈕。</span>' : ''}</p>`;
-    }
-    const e = eta(c);
-    return `<div class="claim" id="claim-${c.id}">
+    const sl = statusLine(c), told = !c.back && c.step < 4 ? toldNow(c) : null;
+    const status = `<p class="sline ${sl.k}">${esc(sl.t)}</p>`
+      + (told ? `<p class="meta small">${opts.emp ? '你' : esc(c.who) + ' '}已於 ${md(told.d)} 用 ${esc(told.ch)} 通知 ${esc(approver(c).name)}</p>` : '')
+      + (opts.emp && !c.back && c.step < 4 ? '<p class="meta small">系統會依天數自動提醒；想親自說一聲，可以按下方按鈕。</p>' : '');    return `<div class="claim" id="claim-${c.id}">
       <div class="row"><span><b>${esc(c.cat)}</b> <span class="meta">${esc(c.who)}・${esc(where)}・${md(c.date)}</span></span><span class="amt">${nt(c.amt)}</span></div>
-      ${receiptLine(c)}${stepsBar(c)}${status}${e ? `<p class="eta">${esc(e)}</p>` : ''}${c.reason ? `<p class="meta small">超出預算原因：${esc(c.reason)}</p>` : ''}${acts || ''}${history(c)}</div>`;
+      ${receiptLine(c)}${stepsBar(c)}${status}${c.reason ? `<p class="meta small">超出預算原因：${esc(c.reason)}</p>` : ''}${acts || ''}${history(c)}</div>`;
   }
 
   // ---------- 員工：送單 ----------
