@@ -182,3 +182,6 @@ dialog label{margin:12px 0 6px}
 
 .pclose{margin-top:10px;padding:12px;border:1px solid var(--pl);border-radius:10px;background:var(--bg)}
 .pclose p{margin:0 0 8px}.pclose label{display:block;margin-bottom:8px}.pclose textarea{width:100%;box-sizing:border-box;margin-top:4px;font:inherit}
+
+.ppurpose{white-space:pre-line}
+#ppurpose{font:inherit;line-height:1.7}

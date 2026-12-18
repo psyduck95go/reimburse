@@ -12,7 +12,7 @@
   const ME = { emp: SEED.me.name, store: SEED.approvers[SEED.me.store].name, dir: SEED.approvers.director.name, fin: SEED.approvers.finance.name };
   const CENTERS = Object.keys(SEED.budgets);
   const ORIG_PROJECTS = JSON.parse(JSON.stringify(SEED.projects));
-  const KEY = 'reimburse-demo-v5';
+  const KEY = 'reimburse-demo-v6';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const nt = R.nt, md = R.md;
@@ -462,7 +462,7 @@
     return `<div class="proj" id="proj-${p.id}"><div class="pmain">
       <p class="ptitle"><span class="pchip ${k}">${st}</span><b>${esc(p.name)}</b></p>
       <p class="meta small">${p.id}・${esc(p.center)}・${esc(p.start)} 到 ${esc(p.end)}</p>
-      <p class="small ppurpose">${esc(p.purpose || '')}</p>${note}${acts || ''}
+      <p class="small ppurpose">${esc(p.purpose || '')}</p>${p.file ? `<p class="small">附件：${p.file.data ? `<a href="${esc(p.file.data)}" download="${esc(p.file.name)}">${esc(p.file.name)}</a>` : `${esc(p.file.name)}<span class="meta">（示範版只保存檔名）</span>`}</p>` : ''}${note}${acts || ''}
       <details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>${fig}</div>`;
   }
   const PGROUPS = [['back', '需要修改'], ['pending', '等待財務審核'], ['approved', '進行中'], ['closing', '等待財務結案'], ['closed', '已結案']];
@@ -482,9 +482,29 @@
     p.h.push([T, ME.store, `申請結案：${sum}${over ? `（${overText(used, p)}：${over}）` : ''}`]);
     say(`${ME.store} 申請專案「${p.name}」結案（${overText(used, p)}），已通知財務 ${SEED.approvers.finance.name}`); render();
   }
+  // 專案說明的制式格式：名稱、走期、金額已有獨立欄位，這裡只放財務審核需要、又最常被退回補件的內容
+  const PTPL = ['專案目標', '預估費用明細（項目與金額，例如差旅 30,000、樣品 10,000）', '預期成果與驗收方式', '其他（客戶、相關單號、補充說明）'];
+  const PTPL_TEXT = PTPL.map((x, i) => `${i + 1}. ${x}：`).join('\n');
+  const PREQ = [0, 1];  // 必填：專案目標、預估費用明細
+  function checkPurpose(txt) {
+    const val = i => { const m = new RegExp(`^\\s*${i + 1}\\.\\s*${PTPL[i].split('（')[0]}[^：:\\n]*[：:]([^\\n]*)`, 'm').exec(txt); return m ? m[1].trim() : null; };
+    for (const i of PREQ) if (!val(i)) return `請填寫「${i + 1}. ${PTPL[i].split('（')[0]}」`;
+    const cost = val(1); if (cost !== null && !/\d/.test(cost)) return '「預估費用明細」請寫出各項金額';
+    return '';
+  }
+  // 存檔時拿掉格式提示（括號內的例子），並刪掉沒填的選填項目，讓財務讀起來乾淨
+  const tidyPurpose = txt => txt.split('\n').map(l => { const i = PTPL.findIndex((x, k) => l.startsWith(`${k + 1}. ${x}`)); return i < 0 ? l : `${i + 1}. ${PTPL[i].split('（')[0]}` + l.slice(`${i + 1}. ${PTPL[i]}`.length); })
+    .filter(l => !/^\s*\d\.\s*[^：:]+[：:]\s*$/.test(l)).join('\n').trim();
+  // 修改舊專案時套回制式格式：缺的項目補回空白題目（含提示），舊的自由文字放進「專案目標」
+  const toTemplate = txt => {
+    if (!/^\s*1\.\s/.test(txt || '')) return PTPL_TEXT.replace('1. 專案目標：', '1. 專案目標：' + (txt || '').replace(/\n/g, ' '));
+    return PTPL.map((x, i) => { const m = new RegExp(`^\\s*${i + 1}\\.\\s*${x.split('（')[0]}[^：:\\n]*[：:]([^\\n]*)`, 'm').exec(txt); return `${i + 1}. ${x}：${m ? m[1].trim() : ''}`; }).join('\n');
+  };
+  let pfile = null;  // 專案附件（選填）：{ name, data }，data 太大時只留檔名
   function projMgr() {
     const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
-    const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: '' };
+    const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: PTPL_TEXT };
+    const fileNow = pfile || P.file;
     return `<section class="card"><h2>${P.id ? `修改後重送：${esc(P.id)}` : '新增核銷專案'}</h2>
       <p class="meta">為部門的任務開一個專案，員工報銷時就能把費用歸屬到這裡，改扣專案預算。送出後直接交給財務審核，核准後員工才選得到。</p>
       <form id="pf" novalidate><div class="fields">
@@ -494,7 +514,9 @@
         <label>開始月份<input id="pstart" type="month" value="${esc(P.start)}"></label>
         <label>結束月份<input id="pend" type="month" value="${esc(P.end)}"></label>
       </div>
-      <label>用途與預估費用<textarea id="ppurpose" rows="3" placeholder="例如：現場支援差旅約 30,000、樣品寄送約 10,000、治具約 20,000">${esc(P.purpose)}</textarea></label>
+      <label>專案說明（請在每一項的冒號後面填寫；第 1、2 項必填）<textarea id="ppurpose" rows="6">${esc(P.purpose)}</textarea></label>
+      <p class="meta small">專案名稱、走期與預算請填在上方欄位。費用明細寫清楚、附上報價單或估算表，財務比較不會退回補件。</p>
+      <div class="acts"><label class="sm filebtn">附加檔案（選填）<input id="pfile" type="file" accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,image/*"></label><span class="meta small" id="pfname">${fileNow ? '已附：' + esc(fileNow.name) : '例如報價單、費用估算表、客戶需求信'}</span></div>
       <div class="acts" style="margin-top:12px"><button class="go" type="submit">送財務審核</button>${P.id ? '<button class="sm" type="button" id="pcancel">取消修改</button>' : ''}</div></form></section>
       <section class="card"><h2>本部門的專案（${mine.length}）</h2>
       <p class="pcount">${PGROUPS.map(([s, l]) => `<span class="pchip ${PST[s][1]}">${l} ${mine.filter(p => p.status === s).length}</span>`).join('')}</p>
@@ -515,11 +537,13 @@
     if (!name) { toast('請填寫專案或任務名稱'); $('pname').focus(); return; }
     if (!budget) { toast('請填寫預算'); $('pbudget').focus(); return; }
     if (v('pend') < v('pstart')) { toast('結束月份不能早於開始月份'); $('pend').focus(); return; }
-    const data = { name, center: v('pcenter'), budget, start: v('pstart'), end: v('pend'), purpose: v('ppurpose') };
+    const bad = checkPurpose($('ppurpose').value); if (bad) { toast(bad); $('ppurpose').focus(); return; }
+    const data = { name, center: v('pcenter'), budget, start: v('pstart'), end: v('pend'), purpose: tidyPurpose($('ppurpose').value) };
+    if (pfile) data.file = pfile;
     let p = S.pdraft && S.pdraft.id ? S.projects.find(x => x.id === S.pdraft.id) : null;
     if (p) { Object.assign(p, data, { status: 'pending' }); delete p.back; p.h.push([T, ME.store, '修改後重送']); }
     else { p = { id: 'P' + String(S.pseq++).padStart(2, '0'), ...data, booked: 0, status: 'pending', by: ME.store, h: [[T, ME.store, '提出']] }; S.projects.push(p); }
-    const again = !!(S.pdraft && S.pdraft.id); S.pdraft = null;
+    const again = !!(S.pdraft && S.pdraft.id); S.pdraft = null; pfile = null;
     say(`${ME.store} ${again ? '修改後重送' : '提出'}專案「${p.name}」（${p.center}，預算 ${nt(p.budget)}），已通知財務 ${SEED.approvers.finance.name} 審核`); render();
   }
 
@@ -694,7 +718,7 @@
     if (b.id === 'unlink') { S.via = null; render(); return; }
     if (b.dataset.pok) { const p = S.projects.find(x => x.id === b.dataset.pok); p.status = 'approved'; p.h.push([T, ME.fin, '核准']); say(`財務 ${ME.fin} 核准專案「${p.name}」，${p.center} 的員工現在可以把費用歸屬到這個專案`); render(); return; }
     if (b.dataset.pno) { openBack('proj', b.dataset.pno, ME.fin, '部門主管修改後會直接回到財務審核。'); return; }
-    if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: p.purpose }; render(); window.scrollTo(0, 0); return; }
+    if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: toTemplate(p.purpose), file: p.file }; pfile = null; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.pclose) {
       const p = S.projects.find(x => x.id === b.dataset.pclose), open = projOpen(p);
       if (open.length) { toast(`還有 ${open.length} 張歸屬這個專案的報銷單在簽核中或待補件，簽完再申請結案`); return; }
@@ -707,7 +731,7 @@
       say(`財務 ${ME.fin} 核准專案「${p.name}」結案（${overText(used, p)}），已通知 ${p.by}`); render(); return;
     }
     if (b.dataset.pcno) { openBack('projclose', b.dataset.pcno, ME.fin, '退回後專案回到「進行中」，部門主管補充後可以再申請結案。'); return; }
-    if (b.id === 'pcancel') { S.pdraft = null; render(); return; }
+    if (b.id === 'pcancel') { S.pdraft = null; pfile = null; render(); return; }
     const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
     if (b.dataset.ok) { approve(c); render(); }
     else if (b.dataset.no) { openBack('claim', id, ME[S.role], '員工補件後會直接回到你這一關，不用重跑前面的流程。'); }
@@ -741,6 +765,11 @@
   });
   document.addEventListener('change', e => {
     if (e.target.id === 'pic' && e.target.files[0]) { useUpload(e.target.files[0]); return; }
+    if (e.target.id === 'pfile' && e.target.files[0]) {  // 不重畫頁面，避免清掉還沒送出的專案欄位
+      const fl = e.target.files[0];
+      if (fl.size > 300000) { pfile = { name: fl.name }; $('pfname').textContent = '已附：' + fl.name; return; }
+      const fr = new FileReader(); fr.onload = () => { pfile = { name: fl.name, data: fr.result }; $('pfname').textContent = '已附：' + fl.name; }; fr.readAsDataURL(fl); return;
+    }
     if (e.target.id === 'whySel') { const o = e.target.value === '其他'; $('why').required = o; $('whyLbl').textContent = o ? '請填寫退回原因（必填）' : '補充說明（選填）'; if (o) $('why').focus(); return; }
     if (e.target.name === 'nch') { fillNotify(e.target.value); return; }
     const fb = e.target.closest && e.target.closest('.filters');
