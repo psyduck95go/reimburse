@@ -1,0 +1,431 @@
+// 畫面與互動。資料來自 data/，規則來自 js/rules.js。
+(function () {
+  const SEED = window.SEED, TYPES = window.RECEIPT_TYPES, SAMPLES = window.RECEIPTS, R = window.RULES;
+  const T = SEED.today, H = SEED.holidays, A = SEED.approvers, RU = SEED.rules;
+  const STEPS = ['送出', '店長核', '處長核', '財務審', '已撥款'];
+  const ROLES = [
+    { k: 'emp', n: '員工', who: `${SEED.me.name}（${SEED.me.title}・${SEED.me.store}）` },
+    { k: 'store', n: '店長', who: '陳店長（台北南京店）' },
+    { k: 'dir', n: '處長', who: '營運處 張處長' },
+    { k: 'fin', n: '財務', who: '財務部 黃專員' }
+  ];
+  const ME = { emp: SEED.me.name, store: '陳店長', dir: '張處長', fin: '黃專員' };
+  const CENTERS = Object.keys(SEED.budgets);
+  const KEY = 'reimburse-demo-v2';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const nt = R.nt, md = R.md;
+  const fmtNum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  let S;
+
+  // ---------- 狀態 ----------
+  const clone = o => JSON.parse(JSON.stringify(o));
+  function seed() {
+    const s = { role: 'emp', finTab: 'review', claims: clone(SEED.claims), batches: clone(SEED.batches), log: [], seq: 100, drill: null };
+    s.claims.filter(c => c.step < 4 && !c.back).sort((a, b) => wait(b) - wait(a)).forEach(c => {
+      const w = wait(c), ap = approver(c);
+      if (w >= RU.remindDays[2]) s.log.push(`系統提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 已等待 ${w} 個工作天，已副知 ${ap.boss}，代理人 ${ap.proxy} 現在也可以簽`);
+      else if (w >= RU.remindDays[1]) s.log.push(`系統再次提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 已等待 ${w} 個工作天，已副知 ${ap.boss}`);
+      else if (w >= RU.remindDays[0]) s.log.push(`系統提醒 ${ap.name}：${c.who} 的${c.cat} ${nt(c.amt)} 等待簽核`);
+    });
+    s.log.push('財務部 黃專員 撥款 12 月第 1 批，共 2 筆 NT$19,060');
+    return s;
+  }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+  function load() { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && v.claims) return v; } catch (e) { } return null; }
+  const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('on'), 2600); };
+  const say = t => { S.log.unshift(t); toast(t); };
+
+  // ---------- 簽核規則 ----------
+  const needsDir = c => c.amt > RU.directorLimit;
+  const path = c => [1, ...(needsDir(c) ? [2] : []), 3];
+  function approver(c, step = c.step) {
+    if (step === 1) return A[c.store] || A['台北南京店'];
+    return step === 2 ? A.director : A.finance;
+  }
+  const lastAt = c => c.h[c.h.length - 1][0];
+  const wait = c => R.bizDays(lastAt(c), T, H);
+  function remind(c) {
+    const w = wait(c), ap = approver(c), [d1, d2, d3] = RU.remindDays;
+    if (w >= d3) return { lv: 3, w, t: `已等待 ${ap.name} ${w} 個工作天・系統已提醒 2 次並副知 ${ap.boss}・代理人 ${ap.proxy} 現在也可以簽` };
+    if (w >= d2) return { lv: 2, w, t: `已等待 ${ap.name} ${w} 個工作天・系統已提醒 2 次並副知 ${ap.boss}` };
+    if (w >= d1) return { lv: 1, w, t: `已等待 ${ap.name} ${w} 個工作天・系統已提醒 1 次` };
+    return { lv: 0, w, t: `已送到 ${ap.name}，今天剛送達` };
+  }
+  function eta(c) {
+    if (c.paid) { const b = S.batches.find(x => x.id === c.paid); return b ? `已於 ${md(b.date)} 撥款（${b.name}）` : '已撥款'; }
+    if (c.back) return '';
+    if (c.step >= 4) return `財務已審核，預計 ${md(R.nextBatch(T, RU.batchDays, H))} 入帳`;
+    const left = path(c).filter(s => s >= c.step).length;
+    return `若各關準時簽核，預計 ${md(R.nextBatch(R.addBiz(T, left, H), RU.batchDays, H))} 入帳`;
+  }
+
+  // ---------- 單據卡片 ----------
+  function stepsBar(c) {
+    return '<div class="steps">' + STEPS.map((s, i) => {
+      if (i === 2 && !needsDir(c)) return '';
+      let k = i < c.step || (i === 4 && c.paid) ? 'd' : i === c.step ? 'c' : '';
+      if (i === 4 && c.step === 4 && !c.paid) k = 'c';
+      if (c.back && i === c.step) k = 'x';
+      return `<span class="${k}">${s}</span>`;
+    }).join('') + '</div>';
+  }
+  function history(c) {
+    const rows = c.h.map((e, i) => {
+      const stay = i > 0 ? R.bizDays(c.h[i - 1][0], e[0], H) : null;
+      return `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}${stay !== null ? `<span class="meta">（距上一步 ${stay} 個工作天）</span>` : ''}</li>`;
+    });
+    if (c.step < 4 && !c.back) { const r = remind(c); rows.push(`<li class="now"><b>現在</b> 等待 ${esc(approver(c).name)}・${r.w} 個工作天</li>`); }
+    return `<details class="hist"><summary>歷程（${c.h.length} 筆）</summary><ol>${rows.join('')}</ol></details>`;
+  }
+  function receiptLine(c) {
+    const r = c.receipt || {}, t = TYPES[r.type];
+    let s = t ? t.name : '單據';
+    if (r.currency && r.currency !== 'TWD') s += `・${r.currency} ${fmtNum(r.orig)} × ${r.rate}`;
+    if (r.no) s += `・${r.no}`;
+    return `<p class="meta small">${esc(s)}</p>`;
+  }
+  function card(c, acts, opts = {}) {
+    const proj = c.project ? SEED.projects.find(p => p.id === c.project) : null;
+    const where = proj ? `專案：${proj.name}` : c.center;
+    let status = '';
+    if (c.back) {
+      const stepName = STEPS[c.step];
+      status = `<p class="st bad">已退回：${esc(c.back)}<br>補件後直接回到「${stepName}」，前面已核准的關卡不用重跑。</p>`;
+    } else if (c.step < 4) {
+      const r = remind(c);
+      status = `<p class="st lv${r.lv}">${esc(r.t)}${opts.emp ? '<br><span class="meta">不用自己催，系統會依天數自動提醒。</span>' : ''}</p>`;
+    }
+    const e = eta(c);
+    return `<div class="claim" id="claim-${c.id}">
+      <div class="row"><span><b>${esc(c.cat)}</b> <span class="meta">${esc(c.who)}・${esc(where)}・${md(c.date)}</span></span><span class="amt">${nt(c.amt)}</span></div>
+      ${receiptLine(c)}${stepsBar(c)}${status}${e ? `<p class="eta">${esc(e)}</p>` : ''}${c.reason ? `<p class="meta small">超出預算原因：${esc(c.reason)}</p>` : ''}${acts || ''}${history(c)}</div>`;
+  }
+
+  // ---------- 員工：送單 ----------
+  let D = null; // 目前填寫中的單據
+  const blankDraft = () => ({ type: 'other', region: 'TW', date: T, seller: '', sellerId: '', buyerId: '', no: '', currency: 'TWD', orig: '', rate: 1, amount: '', recognized: 0, cat: SEED.categories[0], center: SEED.me.store, project: '', proof: false, img: '', msg: '', reason: '' });
+  const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
+  function gallery() {
+    const g = r => `<button type="button" class="thumb" data-sample="${r.id}"><img src="${r.file}" alt="" loading="lazy"><span>${esc(TYPES[r.type].name)}</span></button>`;
+    return `<div id="gallery" class="gallery" hidden>
+      <p class="meta">國內單據</p><div class="grid">${SAMPLES.filter(r => TYPES[r.type].region === 'TW').map(g).join('')}</div>
+      <p class="meta">國外出差單據</p><div class="grid">${SAMPLES.filter(r => TYPES[r.type].region === 'FX').map(g).join('')}</div></div>`;
+  }
+  function empForm() {
+    if (!D) D = blankDraft();
+    const types = Object.entries(TYPES).map(([k, t]) => opt(k, t.name, D.type)).join('');
+    return `<section class="card"><h2>送一張報銷</h2>
+    <p class="meta">先放單據，系統會辨識欄位、檢查規則並比對預算，你只要確認。</p>
+    <form id="f" novalidate>
+      <div class="lbl">1. 單據</div>
+      <div class="acts"><label class="sm filebtn">上傳單據照片<input id="pic" type="file" accept="image/*"></label><button type="button" class="sm" id="pick">選範例單據</button></div>
+      ${gallery()}
+      <div id="preview" class="preview"${D.img ? '' : ' hidden'}><img id="pimg" src="${esc(D.img)}" alt="單據預覽"><p id="pmsg" class="meta">${esc(D.msg)}</p></div>
+
+      <div class="lbl">2. 辨識結果（可修改）</div>
+      <div class="fields">
+        <label>單據類型<select id="type">${types}</select></label>
+        <fieldset class="seg"><legend>國內或國外</legend>
+          <label><input type="radio" name="region" value="TW"${D.region === 'TW' ? ' checked' : ''}> 國內</label>
+          <label><input type="radio" name="region" value="FX"${D.region === 'FX' ? ' checked' : ''}> 國外</label></fieldset>
+        <label>單據日期<input id="date" type="date" value="${esc(D.date)}"></label>
+        <label>店家或賣方<input id="seller" value="${esc(D.seller)}"></label>
+        <label class="tw">賣方統編<input id="sellerId" inputmode="numeric" value="${esc(D.sellerId)}"></label>
+        <label class="tw">買方統編<input id="buyerId" inputmode="numeric" value="${esc(D.buyerId)}" placeholder="公司統編 ${SEED.company.taxId}"></label>
+        <label>單據號碼<input id="no" value="${esc(D.no)}"></label>
+        <label class="fx">幣別<select id="currency">${Object.keys(SEED.rates).map(c => opt(c, c, D.currency)).join('')}</select></label>
+        <label class="fx">原幣金額<input id="orig" type="number" step="0.01" min="0" value="${esc(D.orig)}"></label>
+        <label class="fx">匯率（示意）<input id="rate" type="number" step="0.0001" min="0" value="${esc(D.rate)}"></label>
+      </div>
+      <label class="fx chk"><input type="checkbox" id="proof"${D.proof ? ' checked' : ''}> 已附刷卡簽單或換匯水單</label>
+
+      <div class="lbl">3. 金額與類別</div>
+      <div class="fields">
+        <label>金額（新台幣）<input id="amt" type="number" inputmode="numeric" min="1" value="${esc(D.amount)}" placeholder="例如 450"></label>
+        <label>類別<select id="cat">${SEED.categories.map(c => opt(c, c, D.cat)).join('')}</select></label>
+      </div>
+
+      <div class="lbl">4. 成本歸屬</div>
+      <div class="fields">
+        <label>成本中心<select id="center">${CENTERS.map(c => opt(c, c, D.center)).join('')}</select></label>
+        <label>專案或任務<select id="project">${opt('', '不歸屬專案（扣個人額度）', D.project)}${SEED.projects.map(p => opt(p.id, `${p.id} ${p.name}`, D.project)).join('')}</select></label>
+      </div>
+
+      <div class="lbl">5. 送出前檢查</div>
+      <div id="checks"></div>
+      <label id="reasonBox" hidden>超出上限的原因（必填）<input id="reason" value="${esc(D.reason)}" placeholder="例如：門市冷氣故障，緊急維修"></label>
+      <div class="acts" style="margin-top:16px"><button class="go" type="submit">送出</button><button class="sm" type="button" id="clear">清除</button></div>
+    </form></section>`;
+  }
+  function readForm() {
+    const v = id => $(id).value;
+    Object.assign(D, {
+      type: v('type'), region: document.querySelector('input[name=region]:checked').value, date: v('date'), seller: v('seller'),
+      sellerId: v('sellerId').trim(), buyerId: v('buyerId').trim(), no: v('no').trim(), currency: v('currency'),
+      orig: v('orig'), rate: v('rate'), cat: v('cat'), center: v('center'), project: v('project'), proof: $('proof').checked, reason: v('reason')
+    });
+    if (D.region === 'FX') { const a = Math.round((+D.orig || 0) * (+D.rate || 0)); D.amount = a || ''; $('amt').value = D.amount; }
+    else D.amount = +v('amt') || '';
+  }
+  function updateForm() {
+    readForm();
+    const f = $('f'); f.classList.toggle('is-fx', D.region === 'FX');
+    $('amt').readOnly = D.region === 'FX';
+    const ctx = { SEED, TYPES, claims: S.claims };
+    const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
+    const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
+    const li = x => `<li class="${x.lv}">${esc(x.t)}</li>`;
+    $('checks').innerHTML = (D.type === 'other' && !D.no && !D.amount) ? '<p class="meta">放上單據或輸入金額後，這裡會顯示檢查結果。</p>'
+      : `<div class="chk2"><div><b>單據檢查</b><ul class="cl">${rc.map(li).join('') || '<li class="meta">輸入單據資料後檢查</li>'}</ul></div>
+         <div><b>預算比對</b><ul class="cl">${bw.map(li).join('') || '<li class="meta">輸入金額後比對</li>'}</ul></div></div>
+         <p class="meta">以上都只是提醒，不會擋住送出；只有超過上限時需要填寫原因。</p>`;
+    D.over = bw.some(x => x.lv === 'over'); D.warns = rc.filter(x => x.lv === 'warn').length + bw.filter(x => x.lv !== 'ok').length;
+    $('reasonBox').hidden = !D.over;
+  }
+  function applyFields(fields, extra) {
+    D = Object.assign(blankDraft(), { img: D.img, msg: D.msg }, extra);
+    Object.assign(D, { date: fields.date, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', no: fields.no || '', currency: fields.currency || 'TWD' });
+    const t = TYPES[D.type]; D.region = t.region;
+    if (D.region === 'FX') { D.orig = fields.amount; D.rate = SEED.rates[D.currency] || 1; D.amount = Math.round(D.orig * D.rate); D.recognized = fields.amount; }
+    else { D.amount = fields.amount; D.recognized = fields.amount; }
+    if (D.project) { const p = SEED.projects.find(x => x.id === D.project); if (p) D.center = p.center; }
+    render();
+  }
+  function useSample(id) {
+    const s = SAMPLES.find(x => x.id === id);
+    D = D || blankDraft(); D.img = s.file;
+    const base = { type: s.type, cat: s.cat, project: s.project || '' };
+    if (!s.qr) {
+      D.msg = `示範：以範例資料代表 AI 辨識結果（${TYPES[s.type].name}）。正式版由後端呼叫 AI 影像辨識。`;
+      return applyFields(s.fields, base);
+    }
+    const img = new Image();
+    img.onload = () => {
+      const p = R.readQR(img).map(R.parseEInvoice).find(Boolean);
+      if (p) {
+        D.msg = `已讀取電子發票 QR Code：${p.no}・${p.date}・總計 ${nt(p.amount)}・${p.items.length} 個品項（${p.items.map(i => i[0]).join('、')}）`;
+        applyFields(p, base);
+      } else {
+        D.msg = '這個瀏覽器不允許讀取本機圖片，改用範例資料。放到網站上（例如 GitHub Pages）就會真的解讀 QR Code。';
+        applyFields(s.fields, base);
+      }
+    };
+    img.onerror = () => { D.msg = '範例圖片載入失敗，改用範例資料。'; applyFields(s.fields, base); };
+    img.src = s.file;
+  }
+  function useUpload(file) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        D = D || blankDraft(); D.img = fr.result;
+        const p = R.readQR(img).map(R.parseEInvoice).find(Boolean);
+        if (p) { D.msg = `已讀取電子發票 QR Code：${p.no}・${p.date}・總計 ${nt(p.amount)}`; applyFields(p, { type: 'einv', cat: D.cat }); }
+        else { D.msg = '沒有讀到電子發票 QR Code。示範版只會真的辨識電子發票，其他單據請手動輸入，或改選範例單據。'; Object.assign(D, { type: 'other' }); render(); }
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  }
+  function submit() {
+    readForm(); updateForm();
+    if (!D.amount) { toast('請先輸入金額'); $('amt').focus(); return; }
+    if (D.over && !D.reason.trim()) { toast('超過上限，請填寫原因'); $('reason').focus(); return; }
+    const c = {
+      id: S.seq++, who: SEED.me.name, store: SEED.me.store, center: D.center, project: D.project || undefined, cat: D.cat, amt: D.amount, date: D.date || T, step: 1,
+      reason: D.over ? D.reason.trim() : undefined, warns: D.warns,
+      receipt: { type: D.type, no: D.no, region: D.region, currency: D.currency, orig: D.region === 'FX' ? +D.orig : undefined, rate: D.region === 'FX' ? +D.rate : undefined, seller: D.seller, file: D.img && !D.img.startsWith('data:') ? D.img : undefined },
+      h: [[T, SEED.me.name, '送出']]
+    };
+    S.claims.push(c);
+    const ap = approver(c);
+    say(`${c.who} 送出 ${c.cat} ${nt(c.amt)}，已通知 ${ap.name}` + (needsDir(c) ? `（超過 ${nt(RU.directorLimit)}，之後會再送處長）` : '') + (c.warns ? `，附帶 ${c.warns} 項提醒` : ''));
+    D = null; render();
+  }
+
+  // ---------- 各角色畫面 ----------
+  const mine = () => S.claims.filter(c => c.who === SEED.me.name);
+  function emp() { return empForm() + `<section class="card"><h2>我的報銷</h2>${mine().slice().reverse().map(c => card(c, c.back ? `<div class="acts"><button class="sm yes" data-fix="${c.id}">已補件，重新送出</button></div>` : '', { emp: true })).join('')}</section>`; }
+  function empSide() {
+    const mon = R.monthOf(T), q = RU.personalQuota;
+    const used = mine().filter(c => !c.back && !c.project && R.monthOf(R.subDate(c)) === mon).reduce((a, c) => a + c.amt, 0), p = Math.min(100, used / q * 100);
+    const going = mine().filter(c => !c.back && !c.paid);
+    return `<section class="card"><h2>本月個人額度</h2><div class="big">${nt(Math.max(0, q - used))}</div><p class="meta">還可以報，額度 ${nt(q)}／月；歸屬專案的費用不佔個人額度</p><div class="bar"><i class="${p > 90 ? 'hot' : ''}" style="width:${p}%"></i></div><p class="meta">已用 ${nt(used)}</p></section>
+    <section class="card"><h2>還沒入帳的錢</h2><div class="big">${nt(going.reduce((a, c) => a + c.amt, 0))}</div><p class="meta">${going.length} 張單進行中，下一個撥款日 ${md(R.nextBatch(T, RU.batchDays, H))}</p></section>` + logBox();
+  }
+  const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === '台北南京店' : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
+  function queue(r, title) {
+    const q = pend(r);
+    return `<section class="card"><h2>${title}（${q.length}）</h2><p class="meta">等最久的排在最前面。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${q.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
+  }
+  function storeSide() {
+    const st = '台北南京店', s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
+    return `<section class="card"><h2>本店本月花費</h2><div class="big">${nt(s.total)}</div><p class="meta">預算 ${nt(b)}・其中簽核中 ${nt(s.pending)}</p><div class="bar"><i class="${p > 90 ? 'hot' : ''}" style="width:${p}%"></i></div></section>` + logBox();
+  }
+  function kpis(items) { return `<div class="kpi">${items.map(([v, l, hot]) => `<div class="tile${hot ? ' hot' : ''}"><div class="big">${v}</div><p class="meta">${l}</p></div>`).join('')}</div>`; }
+  function dirOverview() {
+    const going = S.claims.filter(c => c.step < 4 && !c.back);
+    const late = going.filter(c => wait(c) >= RU.remindDays[1]);
+    const paid = S.claims.filter(c => c.paid);
+    const avg = paid.length ? (paid.reduce((a, c) => a + R.bizDays(c.h[0][0], c.h[c.h.length - 1][0], H), 0) / paid.length).toFixed(1) : '—';
+    const mon = R.monthOf(T), paidMon = S.batches.filter(b => R.monthOf(b.date) === mon).reduce((a, b) => a + b.ids.reduce((x, id) => x + (S.claims.find(c => c.id === id)?.amt || 0), 0), 0);
+    const top = going.slice().sort((a, b) => wait(b) - wait(a)).slice(0, 5);
+    return `<section class="card"><h2>簽核追蹤</h2>${kpis([[going.length, '簽核中'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0], [avg, '平均處理天數（送出到撥款）'], [nt(paidMon), '本月已撥款']])}
+      <h3>等最久的單</h3>${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
+      <p class="meta">系統會自動提醒；這裡的按鈕是處長想再親自提醒一次時用。</p></section>`;
+  }
+  function dirSide() {
+    const ctx = { SEED, claims: S.claims };
+    const stores = CENTERS.map(s => { const v = R.centerSpend(ctx, s).total, b = R.centerBudget(SEED, s); return { s, v, b, p: v / b * 100 }; });
+    return `<section class="card"><h2>各成本中心本月花費</h2>${stores.map(x => `<div class="mb"><div class="row"><span>${x.s}</span><span class="meta">${nt(x.v)}／${nt(x.b)}</span></div><div class="bar"><i class="${x.p > 90 ? 'hot' : ''}" style="width:${Math.min(100, x.p)}%"></i></div></div>`).join('')}</section>` + logBox();
+  }
+
+  // ---------- 財務 ----------
+  function finReview() {
+    const ready = S.claims.filter(c => c.step === 4 && !c.paid);
+    return queue('fin', '待財務審核') + `<section class="card"><h2>待撥款（${ready.length}）</h2>${ready.length ? ready.map(c => card(c)).join('') + `<div class="acts"><button class="sm yes" id="pay">全部標記已撥款</button><button class="sm" id="csv">複製匯出（貼到 Excel）</button></div>` : '<p class="empty">目前沒有待撥款的單。</p>'}</section>`;
+  }
+  function finSide() {
+    const ready = S.claims.filter(c => c.step === 4 && !c.paid), t = ready.reduce((a, c) => a + c.amt, 0);
+    const batches = S.batches.slice().sort((a, b) => b.date.localeCompare(a.date));
+    return `<section class="card"><h2>本批撥款總額</h2><div class="big">${nt(t)}</div><p class="meta">下一個撥款日 ${md(R.nextBatch(T, RU.batchDays, H))}（每月 ${RU.batchDays.join('、')} 日，遇假日提前）</p></section>
+    <section class="card"><h2>撥款紀錄</h2>${batches.map(b => { const cs = b.ids.map(id => S.claims.find(c => c.id === id)).filter(Boolean); return `<details class="hist"><summary><b>${esc(b.name)}</b>・${md(b.date)}・${cs.length} 筆・${nt(cs.reduce((a, c) => a + c.amt, 0))}</summary><ol>${cs.map(c => `<li>${esc(c.who)}・${esc(c.cat)}・${nt(c.amt)}</li>`).join('')}</ol></details>`; }).join('')}</section>` + logBox();
+  }
+  function analysisData() {
+    const ctx = { SEED, claims: S.claims }, prog = R.monthProgress(T), F = RU.varianceFlag;
+    const centers = CENTERS.map(c => { const s = R.centerSpend(ctx, c), b = R.centerBudget(SEED, c), rate = s.total / b * 100; return { k: c, b, ...s, rate, gap: rate - prog, flag: s.total > b || rate - prog > F }; });
+    const cats = SEED.categories.map(k => {
+      let tot = 0, ly = 0, b = 0;
+      CENTERS.forEach(c => { tot += R.centerSpend(ctx, c, k).total; ly += (SEED.lastYear[c] || {})[k] || 0; b += (SEED.budgets[c] || {})[k] || 0; });
+      const proj = tot / (prog / 100), diff = ly ? (proj / ly - 1) * 100 : null;
+      return { k, b, tot, proj, ly, diff, flag: diff !== null && diff > F };
+    }).filter(x => x.b || x.tot);
+    const projects = SEED.projects.map(p => { const s = R.projectSpend(ctx, p.id); return { k: p.id, name: p.name, center: p.center, ...s, rate: s.total / p.budget * 100, flag: s.total > p.budget }; });
+    return { prog, centers, cats, projects };
+  }
+  const pctTxt = n => (n > 0 ? '+' : '') + Math.round(n) + '%';
+  function finAnalysis() {
+    const d = analysisData(), tb = d.centers.reduce((a, x) => a + x.b, 0), tt = d.centers.reduce((a, x) => a + x.total, 0), tp = d.centers.reduce((a, x) => a + x.pending, 0);
+    const row = (key, cells, flag) => `<tr class="${flag ? 'late ' : ''}click" data-drill="${esc(key)}" tabindex="0">${cells}</tr>`;
+    let html = `<section class="card"><h2>預算分析（${+T.slice(5, 7)} 月）</h2>
+      <p class="meta">示範日期 ${T}，本月已過 ${Math.round(d.prog)}%。合計含簽核中的單；專案費用另列，不計入成本中心。點任一列看明細。</p>
+      ${kpis([[nt(tb), '本月預算'], [nt(tt), '已用（含簽核中）'], [nt(tp), '其中簽核中'], [Math.round(tt / tb * 100) + '%', `執行率（月進度 ${Math.round(d.prog)}%）`, tt / tb * 100 > d.prog + RU.varianceFlag]])}
+      <h3>成本中心</h3><table class="tbl"><thead><tr><th>成本中心</th><th class="n">預算</th><th class="n">已核銷</th><th class="n">簽核中</th><th class="n">合計</th><th class="n">執行率</th><th class="n">比月進度</th></tr></thead><tbody>
+      ${d.centers.map(x => row('c:' + x.k, `<td>${x.k}</td><td class="n">${nt(x.b)}</td><td class="n">${nt(x.booked)}</td><td class="n">${nt(x.pending)}</td><td class="n">${nt(x.total)}</td><td class="n">${Math.round(x.rate)}%</td><td class="n">${pctTxt(x.gap)}</td>`, x.flag)).join('')}</tbody></table>
+      <h3>費用類別與去年同期</h3><table class="tbl"><thead><tr><th>類別</th><th class="n">本月預算</th><th class="n">本月合計</th><th class="n">推估全月</th><th class="n">去年同期</th><th class="n">差異</th></tr></thead><tbody>
+      ${d.cats.map(x => row('k:' + x.k, `<td>${x.k}</td><td class="n">${nt(x.b)}</td><td class="n">${nt(x.tot)}</td><td class="n">${nt(x.proj)}</td><td class="n">${x.ly ? nt(x.ly) : '—'}</td><td class="n">${x.diff === null ? '—' : pctTxt(x.diff)}</td>`, x.flag)).join('')}</tbody></table>
+      <p class="meta">推估全月 = 本月合計 ÷ 月進度。差異超過 ${RU.varianceFlag}% 標紅。</p>
+      <h3>專案與任務</h3><table class="tbl"><thead><tr><th>專案</th><th>成本中心</th><th class="n">預算</th><th class="n">累計</th><th class="n">簽核中</th><th class="n">剩餘</th><th class="n">執行率</th></tr></thead><tbody>
+      ${d.projects.map(x => row('p:' + x.k, `<td>${esc(x.name)}</td><td>${x.center}</td><td class="n">${nt(x.budget)}</td><td class="n">${nt(x.booked)}</td><td class="n">${nt(x.pending)}</td><td class="n">${nt(x.budget - x.total)}</td><td class="n">${Math.round(x.rate)}%</td>`, x.flag)).join('')}</tbody></table>
+      <div class="acts"><button class="sm yes" id="export">下載分析表（CSV，可用 Excel 開啟）</button></div></section>`;
+    if (S.drill) html += drillBox(S.drill);
+    return html;
+  }
+  function drillBox(key) {
+    const [kind, v] = [key.slice(0, 1), key.slice(2)], mon = R.monthOf(T);
+    let title, list, extra = '';
+    if (kind === 'p') { const p = SEED.projects.find(x => x.id === v); title = `專案：${p.name}`; list = S.claims.filter(c => c.project === v && !c.back); extra = p.booked ? `<li>先前已入帳（系統匯入）・${nt(p.booked)}</li>` : ''; }
+    else {
+      list = S.claims.filter(c => !c.back && !c.project && R.monthOf(R.subDate(c)) === mon && (kind === 'c' ? c.center === v : c.cat === v));
+      title = kind === 'c' ? `成本中心：${v}` : `類別：${v}`;
+      const led = kind === 'c' ? Object.entries(SEED.ledger[v] || {}).map(([k, n]) => `<li>本月已入帳（系統匯入）・${k}・${nt(n)}</li>`).join('')
+        : CENTERS.filter(c => (SEED.ledger[c] || {})[v]).map(c => `<li>本月已入帳（系統匯入）・${c}・${nt(SEED.ledger[c][v])}</li>`).join('');
+      extra = led;
+    }
+    return `<section class="card" id="drill"><div class="row"><h2>明細｜${esc(title)}</h2><button class="sm" id="undrill">關閉</button></div><ul class="plain">${extra}${list.map(c => `<li>${md(c.date)}・${esc(c.who)}・${esc(c.cat)}・${nt(c.amt)}・<span class="meta">${c.step >= 4 ? (c.paid ? '已撥款' : '待撥款') : '簽核中：' + STEPS[c.step]}</span></li>`).join('') || '<li class="meta">本月沒有單據</li>'}</ul></section>`;
+  }
+  function exportCsv() {
+    const d = analysisData(), L = [];
+    L.push(['成本中心', '預算', '已核銷', '簽核中', '合計', '執行率%', '比月進度%']);
+    d.centers.forEach(x => L.push([x.k, x.b, x.booked, x.pending, x.total, Math.round(x.rate), Math.round(x.gap)]));
+    L.push([]); L.push(['類別', '本月預算', '本月合計', '推估全月', '去年同期', '差異%']);
+    d.cats.forEach(x => L.push([x.k, x.b, x.tot, Math.round(x.proj), x.ly, x.diff === null ? '' : Math.round(x.diff)]));
+    L.push([]); L.push(['專案', '成本中心', '預算', '累計', '簽核中', '剩餘', '執行率%']);
+    d.projects.forEach(x => L.push([x.name, x.center, x.budget, x.booked, x.pending, x.budget - x.total, Math.round(x.rate)]));
+    const csv = '﻿' + L.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `預算分析_${T}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('已下載分析表');
+  }
+  function logBox() { return `<section class="card log"><h2>通知紀錄</h2><p class="meta">正式版用 Email 或 LINE 通知對應的人。</p>${S.log.slice(0, 8).map(t => `<p>${esc(t)}</p>`).join('')}</section>`; }
+
+  // ---------- 繪製 ----------
+  function nav() {
+    $('roles').innerHTML = ROLES.map(r => { const n = pend(r.k).length; return `<button id="r-${r.k}" aria-pressed="${S.role === r.k}">${r.n}${n ? `<b>${n}</b>` : ''}</button>`; }).join('');
+    $('who').textContent = `目前身分：${ROLES.find(r => r.k === S.role).who}・示範日期 ${T.replace(/-/g, '/')}`;
+  }
+  function render() {
+    nav(); const r = S.role;
+    const wide = r === 'fin' && S.finTab === 'analysis';
+    $('main').classList.toggle('wide', wide);
+    const finTabs = r === 'fin' ? `<div class="tabs" role="tablist"><button role="tab" id="t-review" aria-selected="${S.finTab === 'review'}">審核與撥款</button><button role="tab" id="t-analysis" aria-selected="${S.finTab === 'analysis'}">預算分析</button></div>` : '';
+    $('left').innerHTML = finTabs + (r === 'emp' ? emp() : r === 'store' ? queue('store', '待店長核准') : r === 'dir' ? dirOverview() + queue('dir', `待處長核准（超過 ${nt(RU.directorLimit)} 的單）`) : S.finTab === 'analysis' ? finAnalysis() : finReview());
+    $('right').innerHTML = wide ? '' : r === 'emp' ? empSide() : r === 'store' ? storeSide() : r === 'dir' ? dirSide() : finSide();
+    if (r === 'emp') updateForm();
+    save();
+  }
+
+  // ---------- 動作 ----------
+  function approve(c) {
+    const by = ME[S.role], from = STEPS[c.step];
+    c.step++; if (c.step === 2 && !needsDir(c)) c.step = 3;
+    if (c.step === 4) { c.h.push([T, by, '審核通過']); say(`${c.who} 的${c.cat} ${nt(c.amt)} 已審核通過，排入 ${md(R.nextBatch(T, RU.batchDays, H))} 撥款`); }
+    else { c.h.push([T, by, '核准']); say(`${by} 核准 ${c.who} 的${c.cat} ${nt(c.amt)}（${from}），已通知 ${approver(c).name}`); }
+  }
+  let backId = null, backBy = null;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button,[data-drill]'); if (!b) return;
+    if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; render(); return; }
+    if (b.id === 't-review' || b.id === 't-analysis') { S.finTab = b.id.slice(2); render(); return; }
+    if (b.id === 'reset') { if (confirm('要清除所有操作，回到範例資料嗎？')) { localStorage.removeItem(KEY); S = seed(); D = null; render(); toast('已重設範例資料'); } return; }
+    if (b.id === 'pick') { const g = $('gallery'); g.hidden = !g.hidden; b.textContent = g.hidden ? '選範例單據' : '收起範例單據'; return; }
+    if (b.dataset.sample) { $('gallery').hidden = true; useSample(b.dataset.sample); return; }
+    if (b.id === 'clear') { D = null; render(); return; }
+    if (b.dataset.drill) { S.drill = b.dataset.drill; render(); $('drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (b.id === 'undrill') { S.drill = null; render(); return; }
+    if (b.id === 'export') { exportCsv(); return; }
+    const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
+    if (b.dataset.ok) { approve(c); render(); }
+    else if (b.dataset.no) { backId = id; backBy = ME[S.role]; $('why').value = ''; $('dlg').showModal(); }
+    else if (b.dataset.fix) {
+      const stepName = STEPS[c.step]; delete c.back; c.h.push([T, c.who, `補件後重送，直接回到「${stepName}」`]);
+      say(`${c.who} 補件重送 ${c.cat} ${nt(c.amt)}，直接回到「${stepName}」，已通知 ${approver(c).name}`); render();
+    }
+    else if (b.dataset.nudge) { const ap = approver(c); say(`張處長 提醒 ${ap.name}：請處理 ${c.who} 的${c.cat} ${nt(c.amt)}（已等待 ${wait(c)} 個工作天）`); render(); }
+    else if (b.id === 'pay') {
+      const r = S.claims.filter(c => c.step === 4 && !c.paid); if (!r.length) return;
+      const mon = R.monthOf(T), n = S.batches.filter(x => R.monthOf(x.date) === mon).length + 1;
+      const bt = { id: 'B' + T.replace(/-/g, '').slice(4) + '-' + n, name: `${+T.slice(5, 7)} 月第 ${n} 批`, date: T, ids: r.map(c => c.id) };
+      S.batches.push(bt); r.forEach(c => { c.paid = bt.id; c.h.push([T, ME.fin, '撥款']); });
+      say(`已撥款 ${bt.name}，共 ${r.length} 筆 ${nt(r.reduce((a, c) => a + c.amt, 0))}，已通知員工`); render();
+    }
+    else if (b.id === 'csv') {
+      const r = S.claims.filter(c => c.step === 4 && !c.paid);
+      const t = ['姓名\t門市\t成本中心\t專案\t類別\t單據日期\t金額', ...r.map(c => [c.who, c.store, c.center, c.project || '', c.cat, c.date, c.amt].join('\t'))].join('\n');
+      navigator.clipboard?.writeText(t).then(() => toast('已複製，可直接貼到 Excel'), () => toast('這個瀏覽器不允許複製'));
+    }
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.drill) e.target.click(); });
+  document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#f')) updateForm(); });
+  document.addEventListener('change', e => {
+    if (e.target.id === 'pic' && e.target.files[0]) { useUpload(e.target.files[0]); return; }
+    if (!e.target.closest || !e.target.closest('#f')) return;
+    if (e.target.id === 'currency') { $('rate').value = SEED.rates[e.target.value] || 1; }
+    if (e.target.id === 'project' && e.target.value) { const p = SEED.projects.find(x => x.id === e.target.value); if (p) $('center').value = p.center; }
+    if (e.target.name === 'region' && e.target.value === 'FX' && $('currency').value === 'TWD') { $('currency').value = 'USD'; $('rate').value = SEED.rates.USD; }
+    if (e.target.id === 'type') { const t = TYPES[e.target.value]; if (t && t.region) document.querySelector(`input[name=region][value=${t.region}]`).checked = true; }
+    updateForm();
+  });
+  document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } });
+  $('dlg').addEventListener('close', () => {
+    if ($('dlg').returnValue === 'ok' && backId) {
+      const c = S.claims.find(x => x.id === backId), by = backBy;
+      c.back = $('why').value.trim() || '請補件'; c.h.push([T, by, '退回：' + c.back]);
+      say(`${by} 退回 ${c.who} 的${c.cat}：${c.back}（補件後直接回到「${STEPS[c.step]}」）`); render();
+    }
+    backId = null;
+  });
+
+  S = load() || seed();
+  render();
+})();
