@@ -37,13 +37,16 @@
   };
   function applyF(key, list, defs) {
     const f = fget(key);
-    return list.filter(c => (!f.q || matchQ(c, f.q)) && defs.every(d => !f[d] || DEF[d].test(c, f[d])));
+    const out = list.filter(c => (!f.q || matchQ(c, f.q)) && defs.every(d => !f[d] || DEF[d].test(c, f[d])));
+    const by = f.sort || 'new';
+    return out.sort(by === 'wait' ? (a, b) => wait(b) - wait(a) || b.id - a.id : by === 'amt' ? (a, b) => b.amt - a.amt : (a, b) => R.subDate(b).localeCompare(R.subDate(a)) || b.id - a.id);
   }
   function filterBar(key, defs, total, shown) {
-    const f = fget(key), on = Object.values(f).some(Boolean);
+    const f = fget(key), on = Object.entries(f).some(([k, v]) => k !== 'sort' && v);
     return `<div class="filters" data-fkey="${key}">
       <label class="fq"><span class="sr">搜尋</span><input type="search" data-f="q" value="${esc(f.q || '')}" placeholder="搜尋姓名、單號、金額"></label>
       ${defs.map(d => { const o = typeof DEF[d].opts === 'function' ? DEF[d].opts() : DEF[d].opts; return `<label><span class="sr">${DEF[d].label}</span><select data-f="${d}">${opt('', DEF[d].label + '：全部', f[d] || '')}${o.map(x => opt(x[0], x[1], f[d] || '')).join('')}</select></label>`; }).join('')}
+      <label><span class="sr">排序</span><select data-f="sort">${opt('new', '排序：日期最新', f.sort || 'new')}${opt('wait', '排序：等最久', f.sort || 'new')}${opt('amt', '排序：金額最高', f.sort || 'new')}</select></label>
       <span class="meta fcount">顯示 ${shown}／${total} 筆</span>${on ? `<button type="button" class="link" data-fclear="${key}">清除篩選</button>` : ''}</div>`;
   }
 
@@ -150,8 +153,9 @@
   function empForm() {
     if (!D) D = blankDraft();
     const types = Object.entries(TYPES).filter(([k, t]) => t.region === D.region || k === 'other').map(([k, t]) => opt(k, t.name, D.type)).join('');
-    return `<section class="card"><h2>送一張報銷</h2>
-    <p class="meta">先放單據，系統會辨識欄位、檢查規則並比對預算，你只要確認。</p>
+    const ec = D.editId ? S.claims.find(x => x.id === D.editId) : null;
+    return `<section class="card"><h2>${ec ? '補件：修改後重新送出' : '送一張報銷'}</h2>
+    ${ec ? `<p class="st bad">退回原因：${esc(ec.back)}<br><span class="meta">改好後送出，會直接回到「${STEPS[ec.step]}」，前面已核准的關卡不用重跑。</span></p>` : '<p class="meta">先放單據，系統會辨識欄位、檢查規則並比對預算，你只要確認。</p>'}
     <form id="f" novalidate>
       <div class="lbl">1. 單據</div>
       <div class="acts"><label class="sm filebtn">上傳單據照片<input id="pic" type="file" accept="image/*"></label><button type="button" class="sm" id="pick">選範例單據</button></div>
@@ -190,7 +194,7 @@
       <div class="lbl">5. 送出前檢查</div>
       <div id="checks"></div>
       <label id="reasonBox" hidden>超出上限的原因（必填）<input id="reason" value="${esc(D.reason)}" placeholder="例如：客戶產線停機，需緊急寄送替換樣品"></label>
-      <div class="acts" style="margin-top:16px"><button class="go" type="submit">送出</button><button class="sm" type="button" id="clear">清除</button></div>
+      <div class="acts" style="margin-top:16px"><button class="go" type="submit">${ec ? '補件後重新送出' : '送出'}</button><button class="sm" type="button" id="clear">${ec ? '取消補件' : '清除'}</button></div>
     </form></section>`;
   }
   function readForm() {
@@ -203,12 +207,19 @@
     if (D.region === 'FX') { const a = Math.round((+D.orig || 0) * (+D.rate || 0)); D.amount = a || ''; $('amt').value = D.amount; }
     else D.amount = +v('amt') || '';
   }
+  function editClaim(c) {
+    const r = c.receipt || {}, t = TYPES[r.type] || TYPES.other;
+    D = Object.assign(blankDraft(), { editId: c.id, type: r.type || 'other', region: r.region || t.region || 'TW', date: c.date, seller: r.seller || '', sellerId: r.sellerId || '', no: r.no || '', currency: r.currency || 'TWD',
+      orig: r.orig || '', rate: r.rate || 1, amount: c.amt, recognized: r.region === 'FX' ? r.orig : c.amt, cat: c.cat, center: c.center, project: c.project || '', reason: c.reason || '', img: r.file || r.img || '',
+      msg: r.file || r.img ? '這是原本上傳的單據。若要換一張，按「上傳單據照片」重新上傳。' : '原本的單據沒有保存圖片，請按「上傳單據照片」重新上傳。' });
+    goTab('new'); window.scrollTo(0, 0);
+  }
   function updateForm() {
     readForm();
     const f = $('f'); f.classList.toggle('is-fx', D.region === 'FX');
     $('amt').readOnly = D.region === 'FX';
     $('buyerBox').hidden = !needBuyer();
-    const ctx = { SEED, TYPES, claims: S.claims };
+    const ctx = { SEED, TYPES, claims: S.claims.filter(c => c.id !== D.editId) };
     const rc = R.checkReceipt({ ...D, amount: D.region === 'FX' ? +D.orig : D.amount, recognized: D.recognized }, ctx);
     const bw = R.budgetWarnings({ ...D, amount: D.amount }, ctx);
     const li = x => `<li class="${x.lv}">${esc(x.t)}</li>`;
@@ -220,7 +231,7 @@
     $('reasonBox').hidden = !D.over;
   }
   function applyFields(fields, extra) {
-    D = Object.assign(blankDraft(), { img: D.img, msg: D.msg }, extra);
+    D = Object.assign(blankDraft(), { img: D.img, msg: D.msg, editId: D.editId }, extra);
     Object.assign(D, { date: fields.date || T, seller: fields.seller || '', sellerId: fields.sellerId || '', buyerId: fields.buyerId || '', buyerOk: false, no: fields.no || '', currency: fields.currency || 'TWD' });
     const t = TYPES[D.type]; D.region = t.region;
     if (D.region === 'FX') { D.orig = fields.amount; D.rate = SEED.rates[D.currency] || 1; D.amount = Math.round(D.orig * D.rate); D.recognized = fields.amount; }
@@ -273,11 +284,19 @@
     if (!D.amount) { toast('請先輸入金額'); $('amt').focus(); return; }
     if (needBuyer() && !D.buyerOk) { toast('請勾選確認單據上的買方統編是公司統編'); $('buyerOk').focus(); return; }
     if (D.over && !D.reason.trim()) { toast('超過上限，請填寫原因'); $('reason').focus(); return; }
+    const keepImg = D.img && (!D.img.startsWith('data:') || D.img.length < 400000) ? D.img : undefined;
+    const receipt = { type: D.type, no: D.no, region: D.region, currency: D.currency, orig: D.region === 'FX' ? +D.orig : undefined, rate: D.region === 'FX' ? +D.rate : undefined, seller: D.seller, sellerId: D.sellerId, file: keepImg && !keepImg.startsWith('data:') ? keepImg : undefined, img: keepImg && keepImg.startsWith('data:') ? keepImg : undefined };
+    if (D.editId) {
+      const c = S.claims.find(x => x.id === D.editId), stepName = STEPS[c.step];
+      Object.assign(c, { center: D.center, project: D.project || undefined, cat: D.cat, amt: D.amount, date: D.date || T, reason: D.over ? D.reason.trim() : undefined, warns: D.warns, receipt });
+      delete c.back; c.h.push([T, c.who, `補件後重送，直接回到「${stepName}」`]);
+      say(`${c.who} 補件重送 ${c.cat} ${nt(c.amt)}，直接回到「${stepName}」，已通知 ${approver(c).name}`);
+      D = null; return goTab('list', c.id);
+    }
     const c = {
       id: S.seq++, who: SEED.me.name, store: SEED.me.store, center: D.center, project: D.project || undefined, cat: D.cat, amt: D.amount, date: D.date || T, step: 1,
       reason: D.over ? D.reason.trim() : undefined, warns: D.warns,
-      receipt: { type: D.type, no: D.no, region: D.region, currency: D.currency, orig: D.region === 'FX' ? +D.orig : undefined, rate: D.region === 'FX' ? +D.rate : undefined, seller: D.seller, file: D.img && !D.img.startsWith('data:') ? D.img : undefined },
-      h: [[T, SEED.me.name, '送出']]
+      receipt, h: [[T, SEED.me.name, '送出']]
     };
     S.claims.push(c);
     const ap = approver(c);
@@ -288,8 +307,8 @@
   // ---------- 各角色畫面 ----------
   const mine = () => S.claims.filter(c => c.who === SEED.me.name);
   function empList() {
-    const all = mine().slice().reverse(), defs = ['status', 'cat'], list = applyF('mine', all, defs);
-    const acts = c => c.back ? `<div class="acts"><button class="sm yes" data-fix="${c.id}">已補件，重新送出</button></div>`
+    const all = mine(), defs = ['status', 'cat'], list = applyF('mine', all, defs);
+    const acts = c => c.back ? `<div class="acts"><button class="sm yes" data-edit="${c.id}">補件：修改資料或重傳單據</button></div>`
       : c.step < 4 ? (toldNow(c) && toldNow(c).d === T ? `<div class="acts"><button class="sm" disabled>今天已通知 ${esc(approver(c).name)}</button></div>` : `<div class="acts"><button class="sm" data-notify="${c.id}">通知 ${esc(approver(c).name)}</button></div>`) : '';
     return `<section class="card"><h2>核銷資料</h2>${filterBar('mine', defs, all.length, list.length)}${list.map(c => card(c, acts(c), { emp: true })).join('') || '<p class="empty">沒有符合條件的單。</p>'}</section>`;
   }
@@ -303,7 +322,7 @@
   const pend = r => S.claims.filter(c => !c.back && (r === 'store' ? c.step === 1 && c.store === SEED.me.store : r === 'dir' ? c.step === 2 : r === 'fin' ? c.step === 3 : false)).sort((a, b) => wait(b) - wait(a));
   function queue(r, title) {
     const all = pend(r), defs = r === 'store' ? ['wait', 'cat'] : r === 'dir' ? ['store', 'wait'] : ['center', 'cat', 'wait'], q = applyF('q-' + r, all, defs);
-    return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">等最久的排在最前面。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
+    return `<section class="card"><h2>${title}（${all.length}）</h2><p class="meta">預設日期最新的在前，可改成等最久的在前。退回只會退到你這一關，員工補件後會直接回到你這裡。</p>${all.length > 1 ? filterBar('q-' + r, defs, all.length, q.length) : ''}${all.length && !q.length ? '<p class="empty">沒有符合條件的單。</p>' : ''}${all.length ? q.map(c => card(c, `<div class="acts"><button class="sm yes" data-ok="${c.id}">${r === 'fin' ? '審核通過，排入撥款' : '核准'}</button><button class="sm" data-no="${c.id}">退回補件</button></div>`)).join('') : '<p class="empty">沒有待處理的單，全部清空了。</p>'}</section>`;
   }
   function storeSide() {
     const st = SEED.me.store, s = R.centerSpend({ SEED, claims: S.claims }, st), b = R.centerBudget(SEED, st), p = Math.min(100, s.total / b * 100);
@@ -316,9 +335,9 @@
     const paid = S.claims.filter(c => c.paid);
     const avg = paid.length ? (paid.reduce((a, c) => a + R.bizDays(c.h[0][0], c.h[c.h.length - 1][0], H), 0) / paid.length).toFixed(1) : '—';
     const mon = R.monthOf(T), paidMon = S.batches.filter(b => R.monthOf(b.date) === mon).reduce((a, b) => a + b.ids.reduce((x, id) => x + (S.claims.find(c => c.id === id)?.amt || 0), 0), 0);
-    const tdefs = ['stage', 'store', 'wait'], fl = applyF('dirtop', going, tdefs), top = fl.slice().sort((a, b) => wait(b) - wait(a));
+    const tdefs = ['stage', 'store', 'wait'], fl = applyF('dirtop', going, tdefs), top = fl;
     return `<section class="card"><h2>簽核追蹤</h2>${kpis([[going.length, '簽核中'], [late.length, `等待 ${RU.remindDays[1]} 天以上`, late.length > 0], [avg, '平均處理天數（送出到撥款）'], [nt(paidMon), '本月已撥款']])}
-      <h3>全公司進行中的單（等最久的在前）</h3>${filterBar('dirtop', tdefs, going.length, fl.length)}${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
+      <h3>全公司進行中的單</h3>${filterBar('dirtop', tdefs, going.length, fl.length)}${top.length ? `<table class="tbl"><thead><tr><th>單據</th><th>卡在</th><th class="n">工作天</th><th></th></tr></thead><tbody>${top.map(c => { const ap = approver(c), w = wait(c); return `<tr${w >= RU.remindDays[1] ? ' class="late"' : ''}><td>${esc(c.who)}・${esc(c.cat)} ${nt(c.amt)}</td><td>${STEPS[c.step]}：${esc(ap.name)}</td><td class="n">${w}</td><td><button class="sm" data-nudge="${c.id}">提醒</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">沒有進行中的單。</p>'}
       <p class="meta">系統會自動提醒；這裡的按鈕是副總想再親自提醒一次時用。</p></section>`;
   }
   function dirSide() {
@@ -419,7 +438,7 @@
       ${acts || ''}<details class="hist"><summary>歷程（${p.h.length} 筆）</summary><ol>${p.h.map(e => `<li><b>${md(e[0])}</b> ${esc(e[1])} ${esc(e[2])}</li>`).join('')}</ol></details></div>`;
   }
   function projMgr() {
-    const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => ['back', 'pending', 'approved'].indexOf(a.status) - ['back', 'pending', 'approved'].indexOf(b.status));
+    const mine = S.projects.filter(p => p.center === SEED.me.store || p.by === ME.store).sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
     const P = S.pdraft || { name: '', center: SEED.me.store, budget: '', start: '2027-01', end: '2027-03', purpose: '' };
     return `<section class="card"><h2>${P.id ? `修改後重送：${esc(P.id)}` : '新增核銷專案'}</h2>
       <p class="meta">為部門的任務開一個專案，員工報銷時就能把費用歸屬到這裡，改扣專案預算。送出後直接交給財務審核，核准後員工才選得到。</p>
@@ -435,7 +454,7 @@
       <section class="card"><h2>本部門的專案（${mine.length}）</h2>${mine.map(p => projCard(p, p.status === 'back' ? `<div class="acts"><button class="sm yes" data-pedit="${p.id}">修改後重送</button></div>` : '')).join('') || '<p class="empty">還沒有專案。</p>'}</section>`;
   }
   function projReview() {
-    const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => projWait(b) - projWait(a));
+    const all = S.projects.filter(p => p.status === 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]) || b.id.localeCompare(a.id));
     const done = S.projects.filter(p => p.status !== 'pending').sort((a, b) => b.h[b.h.length - 1][0].localeCompare(a.h[a.h.length - 1][0]));
     return `<section class="card"><h2>待審核的核銷專案（${all.length}）</h2><p class="meta">部門主管提出的專案與預算。這裡只審專案本身；專案底下的報銷單，仍在「待審核」分頁逐筆審。</p>
       ${all.map(p => projCard(p, `<div class="acts"><button class="sm yes" data-pok="${p.id}">核准專案</button><button class="sm" data-pno="${p.id}">退回修改</button></div>`)).join('') || '<p class="empty">沒有待審核的專案。</p>'}</section>
@@ -494,7 +513,7 @@
     const ready = () => S.claims.filter(c => c.step === 4 && !c.paid);
     if (r === 'emp') return [
       ['home', '總覽', empHome, empSide],
-      ['new', '上傳核銷資料', empForm, null],
+      ['new', D && D.editId ? '補件中' : '上傳核銷資料', empForm, null],
       ['list', '核銷資料', empList, null, mine().filter(c => c.back).length],
       ['log', '通知紀錄', () => logPage('emp'), null]];
     if (r === 'store') return [
@@ -593,6 +612,19 @@
     else { c.h.push([T, by, '核准']); say(`${by} 核准 ${c.who} 的${c.cat} ${nt(c.amt)}（${from}），已通知 ${approver(c).name}`); }
   }
   let backId = null, backBy = null, backKind = 'claim';
+  // 常見退件原因：先從下拉選單選，不在清單裡再選「其他」自行填寫
+  const BACK_REASONS = {
+    claim: ['單據不清楚，請重新拍照上傳', '缺少買方統編，或統編不是公司統編', '金額與單據不符', '費用類別或成本歸屬選錯', '缺少佐證資料（例如出差申請、刷卡簽單、與會名單）', '單據超過報銷期限，請補延遲說明'],
+    proj: ['請補上預估費用明細', '預算金額偏高，請說明估算依據', '專案期間不合理，請調整', '應併入既有專案，請改用既有專案', '歸屬部門不正確']
+  };
+  function openBack(kind, id, by, meta) {
+    backKind = kind; backId = id; backBy = by;
+    $('dlgmeta').textContent = meta;
+    $('whySel').innerHTML = BACK_REASONS[kind].map(x => opt(x, x, '')).join('') + opt('其他', '其他原因（自行填寫）', '');
+    $('why').value = ''; $('why').required = false; $('whyLbl').textContent = '補充說明（選填）';
+    $('dlg').showModal();
+  }
+  const backText = () => { const s = $('whySel').value, w = $('why').value.trim(); return s === '其他' ? (w || '請補充說明') : s + (w ? '：' + w : ''); };
   document.addEventListener('click', e => {
     const b = e.target.closest('button,[data-drill]'); if (!b) return;
     if (b.id && b.id.startsWith('r-')) { S.role = b.id.slice(2); S.drill = null; S.via = null; render(); return; }
@@ -601,20 +633,21 @@
     if (b.id === 'reset') { if (confirm('要清除所有操作，回到範例資料嗎？')) { localStorage.removeItem(KEY); S = seed(); D = null; render(); toast('已重設範例資料'); } return; }
     if (b.id === 'pick') { const g = $('gallery'); g.hidden = !g.hidden; b.textContent = g.hidden ? '選範例單據' : '收起範例單據'; return; }
     if (b.dataset.sample) { $('gallery').hidden = true; useSample(b.dataset.sample); return; }
-    if (b.id === 'clear') { D = null; render(); return; }
+    if (b.id === 'clear') { const was = D && D.editId; D = null; if (was) goTab('list', was); else render(); return; }
     if (b.dataset.drill) { S.drill = b.dataset.drill; render(); $('drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (b.id === 'undrill') { S.drill = null; render(); return; }
     if (b.id === 'export') { exportCsv(); return; }
-    if (b.dataset.fclear) { S.filters[b.dataset.fclear] = {}; render(); return; }
+    if (b.dataset.fclear) { const k = b.dataset.fclear, so = (S.filters[k] || {}).sort; S.filters[k] = so ? { sort: so } : {}; render(); return; }
+    if (b.dataset.edit) { editClaim(S.claims.find(x => x.id === +b.dataset.edit)); return; }
     if (b.dataset.notify) { openNotify(S.claims.find(x => x.id === +b.dataset.notify)); return; }
     if (b.id === 'unlink') { S.via = null; render(); return; }
     if (b.dataset.pok) { const p = S.projects.find(x => x.id === b.dataset.pok); p.status = 'approved'; p.h.push([T, ME.fin, '核准']); say(`財務 ${ME.fin} 核准專案「${p.name}」，${p.center} 的員工現在可以把費用歸屬到這個專案`); render(); return; }
-    if (b.dataset.pno) { backKind = 'proj'; backId = b.dataset.pno; backBy = ME.fin; $('dlgmeta').textContent = '部門主管修改後會直接回到財務審核。'; $('why').value = ''; $('dlg').showModal(); return; }
+    if (b.dataset.pno) { openBack('proj', b.dataset.pno, ME.fin, '部門主管修改後會直接回到財務審核。'); return; }
     if (b.dataset.pedit) { const p = S.projects.find(x => x.id === b.dataset.pedit); S.pdraft = { id: p.id, name: p.name, center: p.center, budget: p.budget, start: p.start, end: p.end, purpose: p.purpose }; render(); window.scrollTo(0, 0); return; }
     if (b.id === 'pcancel') { S.pdraft = null; render(); return; }
     const id = +(b.dataset.ok || b.dataset.no || b.dataset.fix || b.dataset.nudge || 0), c = S.claims.find(x => x.id === id);
     if (b.dataset.ok) { approve(c); render(); }
-    else if (b.dataset.no) { backKind = 'claim'; backId = id; backBy = ME[S.role]; $('dlgmeta').textContent = '員工補件後會直接回到你這一關，不用重跑前面的流程。'; $('why').value = ''; $('dlg').showModal(); }
+    else if (b.dataset.no) { openBack('claim', id, ME[S.role], '員工補件後會直接回到你這一關，不用重跑前面的流程。'); }
     else if (b.dataset.fix) {
       const stepName = STEPS[c.step]; delete c.back; c.h.push([T, c.who, `補件後重送，直接回到「${stepName}」`]);
       say(`${c.who} 補件重送 ${c.cat} ${nt(c.amt)}，直接回到「${stepName}」，已通知 ${approver(c).name}`); render();
@@ -645,6 +678,7 @@
   });
   document.addEventListener('change', e => {
     if (e.target.id === 'pic' && e.target.files[0]) { useUpload(e.target.files[0]); return; }
+    if (e.target.id === 'whySel') { const o = e.target.value === '其他'; $('why').required = o; $('whyLbl').textContent = o ? '請填寫退回原因（必填）' : '補充說明（選填）'; if (o) $('why').focus(); return; }
     if (e.target.name === 'nch') { fillNotify(e.target.value); return; }
     const fb = e.target.closest && e.target.closest('.filters');
     if (fb && e.target.dataset.f && e.target.dataset.f !== 'q') { fget(fb.dataset.fkey)[e.target.dataset.f] = e.target.value; render(); return; }
@@ -657,11 +691,11 @@
   document.addEventListener('submit', e => { if (e.target.id === 'f') { e.preventDefault(); submit(); } if (e.target.id === 'pf') { e.preventDefault(); saveProject(); } });
   $('dlg').addEventListener('close', () => {
     if ($('dlg').returnValue === 'ok' && backId && backKind === 'proj') {
-      const p = S.projects.find(x => x.id === backId); p.status = 'back'; p.back = $('why').value.trim() || '請補充說明'; p.h.push([T, backBy, '退回：' + p.back]);
+      const p = S.projects.find(x => x.id === backId); p.status = 'back'; p.back = backText(); p.h.push([T, backBy, '退回：' + p.back]);
       say(`財務 ${backBy} 退回專案「${p.name}」：${p.back}（已通知 ${p.by}）`); render();
     } else if ($('dlg').returnValue === 'ok' && backId) {
       const c = S.claims.find(x => x.id === backId), by = backBy;
-      c.back = $('why').value.trim() || '請補件'; c.h.push([T, by, '退回：' + c.back]);
+      c.back = backText(); c.h.push([T, by, '退回：' + c.back]);
       say(`${by} 退回 ${c.who} 的${c.cat}：${c.back}（補件後直接回到「${STEPS[c.step]}」）`); render();
     }
     backId = null;
